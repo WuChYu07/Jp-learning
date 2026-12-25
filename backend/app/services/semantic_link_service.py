@@ -137,7 +137,7 @@ class SemanticLinkService:
     ) -> dict:
         existing_rows = (
             self.db.table("content_embeddings")
-            .select("sense_index, content_hash, embedding")
+            .select("sense_index, content_hash, embedding, model")
             .eq("entity_type", entity_type.value)
             .eq("entity_id", str(entity_id))
             .execute()

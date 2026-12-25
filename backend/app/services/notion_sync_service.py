@@ -76,10 +76,6 @@ class NotionSyncService:
         try:
             with NotionClient(settings.NOTION_TOKEN) as client:
                 for page_focus, resolved_page_id in targets:
-                    if page_focus in {"grammar", "both"}:
-                        grammar_page_ids.append(resolved_page_id)
-                    if page_focus in {"vocabulary", "both"}:
-                        vocab_page_ids.append(resolved_page_id)
                     page = client.get_page(resolved_page_id)
                     current_edited_time = page.get("last_edited_time")
 
@@ -112,6 +108,12 @@ class NotionSyncService:
                             )
                             continue
 
+                    # Only pages whose blocks were actually read can prove an entry
+                    # was deleted; a skipped page would flag every row as orphaned.
+                    if page_focus in {"grammar", "both"}:
+                        grammar_page_ids.append(resolved_page_id)
+                    if page_focus in {"vocabulary", "both"}:
+                        vocab_page_ids.append(resolved_page_id)
                     blocks = client.fetch_all_blocks(resolved_page_id)
                     if upload_images:
                         self._persist_images(client, blocks)
@@ -558,16 +560,16 @@ class NotionSyncService:
         return rows[0]
 
     def _find_cached_sync(self, content_hash: str) -> dict | None:
+        # Not unique: confirm_sync logs one row per page with the same combined hash.
         result = (
             self.db.table("notion_sync_log")
             .select("id, content_hash")
             .eq("content_hash", content_hash)
-            .maybe_single()
+            .limit(1)
             .execute()
         )
-        if result is None or not result.data:
-            return None
-        return result.data
+        rows = result.data or []
+        return rows[0] if rows else None
 
     def _write_sync_log(
         self,

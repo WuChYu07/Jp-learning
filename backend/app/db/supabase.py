@@ -1,6 +1,5 @@
 from functools import lru_cache
 
-import httpx
 from supabase import Client, ClientOptions, create_client
 
 from app.core.config import settings

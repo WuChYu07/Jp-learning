@@ -1,8 +1,9 @@
 """Site-wide login: one shared password, not per-user identity."""
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from app.core.rate_limit import login_limiter
 from app.core.site_auth import issue_token, verify_password
 
 router = APIRouter()
@@ -16,8 +17,26 @@ class LoginResponse(BaseModel):
     token: str
 
 
+def _client_key(request: Request) -> str:
+    # Behind Render's proxy request.client is the proxy; use the forwarded client.
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
 @router.post("/login", response_model=LoginResponse)
-def login(body: LoginRequest) -> LoginResponse:
+def login(body: LoginRequest, request: Request) -> LoginResponse:
+    key = _client_key(request)
+    wait = login_limiter.retry_after(key)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed attempts. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
     if not verify_password(body.password):
+        login_limiter.record_failure(key)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password")
+    login_limiter.reset(key)
     return LoginResponse(token=issue_token())
