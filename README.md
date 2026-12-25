@@ -28,7 +28,7 @@
 
 1. 建立專案：[supabase.com](https://supabase.com)
 2. SQL Editor **依序**執行 `backend/migrations/`：
-   - `001_initial_schema.sql` … 到 `009_vocab_notes.sql`  
+   - `001_initial_schema.sql` … 到 `024_notion_scheduled_checks.sql`  
    （已有專案可只補尚未執行的 migration）
 3. 取得 **Project URL**、**Publishable（anon）Key**、**Secret（service_role）Key**
 
@@ -134,7 +134,7 @@ jp-learning/
 │   │   ├── db/               # Supabase
 │   │   ├── models/schemas/
 │   │   └── services/         # SRS, Notion, enrichment, embeddings, …
-│   ├── migrations/           # 001–009
+│   ├── migrations/           # 001–024
 │   ├── scripts/              # load_curated, seed, pipeline, backfill…
 │   ├── Dockerfile            # Render / Railway 用
 │   └── requirements.txt

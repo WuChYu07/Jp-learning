@@ -46,3 +46,10 @@ backend/scripts/_sql_batches/
 backend/scripts/apply_cursor_fills.py
 backend/scripts/apply_cursor_fills_supabase.py
 backend/scripts/fill_jlpt_unknown.py
+
+# Local tool config and private folders
+.cursorrules
+.claude/
+interview-prep/
+graphify-out/
+data/export/
