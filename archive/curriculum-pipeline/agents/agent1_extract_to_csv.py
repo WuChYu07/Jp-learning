@@ -1,7 +1,7 @@
 """Agent 1 — Extract PDF notes to raw CSV (no AI, no DB).
 
-Usage (from backend/):
-    python scripts/agents/agent1_extract_to_csv.py
+Usage (from archive/curriculum-pipeline/):
+    python agents/agent1_extract_to_csv.py
 """
 
 from __future__ import annotations
@@ -9,9 +9,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
-PROJECT_ROOT = BACKEND_ROOT.parent
-sys.path.insert(0, str(BACKEND_ROOT))
+PIPELINE_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = PIPELINE_ROOT.parents[1]
+sys.path[:0] = [str(PIPELINE_ROOT), str(PROJECT_ROOT / "backend")]
 
 from curriculum.csv_io import write_csv
 from curriculum.extractors import extract_grammar_rows_from_pdf, extract_vocabulary_rows

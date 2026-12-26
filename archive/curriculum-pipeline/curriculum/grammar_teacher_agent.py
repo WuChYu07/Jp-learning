@@ -146,6 +146,7 @@ def _apply_kb_fallback(curated: GrammarCuratedRow) -> GrammarCuratedRow:
         example_chinese=zh,
         jlpt_level=jlpt,
         tags=curated.tags,
+        notes=curated.notes,
         enriched_by="grammar_teacher_agent",
         confidence=max(curated.confidence, 0.78),
     )

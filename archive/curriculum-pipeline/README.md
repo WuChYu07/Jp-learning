@@ -31,12 +31,15 @@ case below.
    - `agents/agent1_extract_to_csv.py`: `from app.services.hash_service import extract_pdf_text`
    - `agents/agent3_fill_grammar_gaps.py`, `curriculum/enricher.py`, `curriculum/grammar_teacher_agent.py`: `from app.services.grammar_kb import ...` (and `grammar_teacher_kb`)
 
-   Run from a context where `backend/` is also on `PYTHONPATH` before invoking these.
-2. Run agent scripts with this folder (`archive/curriculum-pipeline/`) as the
-   working directory / on `PYTHONPATH`, e.g.:
+   The agents add `backend/` to `sys.path` themselves; the backend's packages
+   (and a `backend/.env`) must be there.
+2. The source PDFs are not in git: put `vocabulary.pdf` and `grammar.pdf` in
+   `data/`, then run from this folder:
    ```bash
    cd archive/curriculum-pipeline
-   python -m agents.agent1_extract_to_csv
+   python run_data_pipeline.py
    ```
-3. These haven't been exercised since the move — expect to need a few fixes
+3. The pipeline overwrites `data/curated/*.csv`, which have since been
+   checked and corrected by hand. Compare the result before keeping it.
+4. These haven't been exercised since the move — expect to need a few fixes
    before a clean run (dependency versions, Supabase schema drift, etc.).

@@ -1,7 +1,7 @@
 """Agent 2 — Enrich & correct raw CSV (teacher agent, no Gemini).
 
-Usage (from backend/):
-    python scripts/agents/agent2_enrich_curriculum.py
+Usage (from archive/curriculum-pipeline/):
+    python agents/agent2_enrich_curriculum.py
 """
 
 from __future__ import annotations
@@ -9,9 +9,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
-PROJECT_ROOT = BACKEND_ROOT.parent
-sys.path.insert(0, str(BACKEND_ROOT))
+PIPELINE_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = PIPELINE_ROOT.parents[1]
+sys.path[:0] = [str(PIPELINE_ROOT), str(PROJECT_ROOT / "backend")]
 
 from curriculum.csv_io import read_csv_as_dicts, write_csv
 from curriculum.enricher import (

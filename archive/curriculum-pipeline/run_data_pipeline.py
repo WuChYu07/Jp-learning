@@ -30,7 +30,7 @@ def main() -> None:
 
     if args.clear_db:
         print("=== Clearing database learning content ===")
-        subprocess.run([sys.executable, str(BACKEND_ROOT / "scripts" / "db_cleanup.py")], check=True)
+        subprocess.run([sys.executable, str(BACKEND_ROOT / "scripts" / "db_cleanup.py"), "--yes"], check=True)
 
     print("=== Agent 1: PDF → raw CSV ===")
     subprocess.run([sys.executable, str(PIPELINE_ROOT / "agents" / "agent1_extract_to_csv.py")], check=True)

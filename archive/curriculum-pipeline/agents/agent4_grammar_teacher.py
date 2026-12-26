@@ -3,9 +3,9 @@
 Checks errors, corrects known mistakes, and enriches usage_when / usage_avoid
 from teacher KB + PDF ✅❌ markers (no Gemini).
 
-Usage (from backend/):
-    python scripts/agents/agent4_grammar_teacher.py
-    python scripts/agents/agent4_grammar_teacher.py --apply   # also overwrite grammar.csv
+Usage (from archive/curriculum-pipeline/):
+    python agents/agent4_grammar_teacher.py
+    python agents/agent4_grammar_teacher.py --apply   # also overwrite grammar.csv
 """
 
 from __future__ import annotations
@@ -15,9 +15,9 @@ import json
 import sys
 from pathlib import Path
 
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
-PROJECT_ROOT = BACKEND_ROOT.parent
-sys.path.insert(0, str(BACKEND_ROOT))
+PIPELINE_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = PIPELINE_ROOT.parents[1]
+sys.path[:0] = [str(PIPELINE_ROOT), str(PROJECT_ROOT / "backend")]
 
 from curriculum.csv_io import read_csv, write_csv
 from curriculum.enricher import GrammarCuratedRow
