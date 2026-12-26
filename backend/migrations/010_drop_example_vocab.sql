@@ -1,7 +1,7 @@
 -- Remove example_vocab edges and enum value (cluttered relation graphs).
 
 DELETE FROM public.content_links
-WHERE relation_type = 'example_vocab';
+WHERE relation_type::text = 'example_vocab';  -- cast: a fresh database never had this enum value
 
 -- Rebuild enum without example_vocab (Postgres cannot DROP ENUM value in-place).
 CREATE TYPE public.link_relation_type_new AS ENUM (
