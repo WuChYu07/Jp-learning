@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import EditModalShell from "../components/EditModalShell";
 import GrammarForm from "../components/GrammarForm";
@@ -26,6 +26,7 @@ const JLPT_FILTER_LABELS: Partial<Record<(typeof JLPT_FILTERS)[number], string>>
 };
 
 const SWIPE_NAV_PREF_KEY = "grammar-swipe-nav-enabled";
+const PAGE_SIZE = 100;
 
 function toGrammarSummary(g: Grammar): GrammarSummary {
   return {
@@ -76,6 +77,10 @@ export default function GrammarPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [listLoading, setListLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [total, setTotal] = useState(0);
+  /** Rows received from the list endpoint (items can also hold an entry opened by link). */
+  const loadedRows = useRef(0);
   const [error, setError] = useState("");
   const loadHint = useSlowLoadHint(listLoading);
   const [query, setQuery] = useState("");
@@ -126,24 +131,35 @@ export default function GrammarPage() {
     return () => observer.disconnect();
   }, [selected]);
 
+  const loadList = async (append = false) => {
+    if (append) setLoadingMore(true);
+    else setListLoading(true);
+    setError("");
+    try {
+      const res = await api.listGrammar({
+        limit: PAGE_SIZE,
+        offset: append ? loadedRows.current : 0,
+        jlpt: jlpt || undefined,
+        q: query.trim() || undefined,
+      });
+      loadedRows.current = (append ? loadedRows.current : 0) + res.items.length;
+      setTotal(res.total);
+      setItems((prev) => {
+        if (!append) return res.items;
+        const known = new Set(prev.map((x) => x.id));
+        return [...prev, ...res.items.filter((x) => !known.has(x.id))];
+      });
+    } catch (err) {
+      setError(formatUserFacingError(err));
+    } finally {
+      setListLoading(false);
+      setLoadingMore(false);
+    }
+  };
+
   // List reloads when JLPT / search changes (debounced).
   useEffect(() => {
-    const navId = (location.state as { grammarId?: string } | null)?.grammarId;
-    const timer = window.setTimeout(() => {
-      setListLoading(true);
-      api
-        .listGrammar({
-          limit: 100,
-          jlpt: jlpt || undefined,
-          q: query.trim() || undefined,
-        })
-        .then((res) => {
-          setItems(res.items);
-          if (navId) setSelectedId(navId);
-        })
-        .catch((err: unknown) => setError(formatUserFacingError(err)))
-        .finally(() => setListLoading(false));
-    }, query.trim() ? 280 : 0);
+    const timer = window.setTimeout(() => void loadList(), query.trim() ? 280 : 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jlpt, query]);
@@ -333,6 +349,8 @@ export default function GrammarPage() {
       await api.deleteGrammar(selected.id);
       const next = items.filter((item) => item.id !== selected.id);
       setItems(next);
+      setTotal((n) => Math.max(0, n - 1));
+      loadedRows.current = Math.max(0, loadedRows.current - 1);
       setSelectedId(next[0]?.id ?? null);
       setSelected(null);
       closeEditor();
@@ -396,6 +414,7 @@ export default function GrammarPage() {
         <p className="text-xs text-stone-400">
           {filtered.length}
           {query ? ` / ${items.length}` : ""} 筆
+          {loadedRows.current < total ? `（已載入，共 ${total}）` : ""}
         </p>
       </div>
 
@@ -444,6 +463,16 @@ export default function GrammarPage() {
             <p className="py-8 text-center text-sm text-stone-400">
               {query.trim() ? "沒有符合的文法" : "目前沒有文法資料"}
             </p>
+          )}
+          {loadedRows.current < total && (
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick={() => void loadList(true)}
+              className="w-full rounded-xl bg-stone-100 py-2 text-sm font-semibold text-stone-700 disabled:opacity-50"
+            >
+              {loadingMore ? "載入中..." : "載入更多"}
+            </button>
           )}
         </div>
 

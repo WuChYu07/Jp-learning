@@ -7,11 +7,12 @@ import type {
 } from "./apiTypes";
 
 export const grammarApi = {
-  listGrammar: (params?: { jlpt?: string; q?: string; limit?: number }) => {
+  listGrammar: (params?: { jlpt?: string; q?: string; limit?: number; offset?: number }) => {
     const q = new URLSearchParams();
     if (params?.jlpt) q.set("jlpt", params.jlpt);
     if (params?.q) q.set("q", params.q);
     if (params?.limit) q.set("limit", String(params.limit));
+    if (params?.offset) q.set("offset", String(params.offset));
     const qs = q.toString();
     return request<{ items: GrammarSummary[]; total: number }>(
       `/api/v1/grammar${qs ? `?${qs}` : ""}`,

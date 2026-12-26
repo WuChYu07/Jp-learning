@@ -74,19 +74,20 @@ export default function KnowledgeMapPage() {
     if (!graph) return null;
     const q = query.trim().toLowerCase();
     if (!q) return graph;
-    const keep = new Set(
+    const matches = new Set(
       graph.nodes.filter((n) => n.label.toLowerCase().includes(q)).map((n) => n.id),
     );
-    // Also keep neighbors of matches
+    // Also keep the direct neighbors of matches (not the neighbors' neighbors).
+    const keep = new Set(matches);
     for (const e of graph.edges) {
-      if (keep.has(e.source)) keep.add(e.target);
-      if (keep.has(e.target)) keep.add(e.source);
+      if (matches.has(e.source)) keep.add(e.target);
+      if (matches.has(e.target)) keep.add(e.source);
     }
     return {
       ...graph,
       nodes: graph.nodes.filter((n) => keep.has(n.id)),
       edges: graph.edges.filter((e) => keep.has(e.source) && keep.has(e.target)),
-      center_id: graph.nodes.find((n) => keep.has(n.id))?.id || graph.center_id,
+      center_id: graph.nodes.find((n) => matches.has(n.id))?.id || graph.center_id,
     };
   }, [graph, query]);
 

@@ -59,9 +59,9 @@ export default function Layout() {
   }, [menuOpen]);
 
   return (
-    <div className="min-h-screen bg-[var(--color-bg)] text-stone-800">
+    <div className="min-h-screen bg-[var(--color-paper)] text-stone-800">
       <BackendWakeBanner />
-      <header className="sticky top-0 z-40 border-b border-orange-100/80 bg-[var(--color-bg)]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-orange-100/80 bg-[var(--color-paper)]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="min-w-0">
             <p className="font-[family-name:var(--font-display)] text-xl font-bold tracking-tight text-[var(--color-primary-dark)] sm:text-2xl">
@@ -120,7 +120,7 @@ export default function Layout() {
             className="absolute inset-0 bg-stone-900/40"
             onClick={() => setMenuOpen(false)}
           />
-          <div className="absolute right-0 top-0 flex h-full w-[min(18rem,85vw)] flex-col bg-[var(--color-bg)] shadow-xl">
+          <div className="absolute right-0 top-0 flex h-full w-[min(18rem,85vw)] flex-col bg-[var(--color-paper)] shadow-xl">
             <div className="flex items-center justify-between border-b border-orange-100 px-4 py-4">
               <p className="font-[family-name:var(--font-display)] text-lg font-bold text-[var(--color-primary-dark)]">
                 選單
@@ -159,7 +159,7 @@ export default function Layout() {
         <Outlet />
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-orange-100 bg-[var(--color-bg)]/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-orange-100 bg-[var(--color-paper)]/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur-md md:hidden">
         <div className="mx-auto flex max-w-lg items-stretch gap-0.5">
           {BOTTOM_NAV.map((item) => (
             <NavLink

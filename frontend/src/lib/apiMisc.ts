@@ -1,11 +1,11 @@
-import { API_BASE, request } from "./apiClient";
+import { request } from "./apiClient";
 
 export const miscApi = {
   // ── Backup ──
-  /** URL for the full-data JSON backup; browser handles the download natively
-   * (Content-Disposition: attachment), so a multi-MB payload never needs to
-   * pass through a JS fetch/blob round trip. */
-  exportBackupUrl: () => `${API_BASE}/api/v1/export`,
+  /** Full-data JSON backup. Fetched here instead of through a plain link,
+   * because a link cannot send the login token. */
+  exportBackup: () =>
+    request<unknown>("/api/v1/export", undefined, { timeoutMs: 5 * 60_000 }),
 
   // ── Speech ──
   /** Gemini-generated speech, cached in Supabase Storage by (voice, text) hash. */

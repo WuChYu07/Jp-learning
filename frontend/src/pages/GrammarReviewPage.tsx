@@ -35,7 +35,6 @@ export default function GrammarReviewPage() {
   const [submitting, setSubmitting] = useState(false);
   const [batchDone, setBatchDone] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [nextOffset, setNextOffset] = useState(0);
   const [totalGrammar, setTotalGrammar] = useState(0);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<SessionStats>(EMPTY_STATS);
@@ -45,18 +44,19 @@ export default function GrammarReviewPage() {
    * "good"/"easy" yet — carried across batches so they keep resurfacing. */
   const leechesRef = useRef<Grammar[]>([]);
 
-  const loadBatch = useCallback((offset: number) => {
+  /** Rated cards leave the due queue, so every batch starts at its front;
+   * moving an offset forward as well would skip cards. */
+  const loadBatch = useCallback(() => {
     setError("");
     setLoading(true);
     setBatchDone(false);
     api
-      .dueGrammar(BATCH_SIZE, offset)
+      .dueGrammar(BATCH_SIZE)
       .then((batch) => {
         setCards(interleaveLeeches(batch.items, leechesRef.current));
         setIndex(0);
         setFlipped(false);
         setHasMore(batch.has_more);
-        setNextOffset(batch.next_offset);
         setTotalGrammar(batch.total);
       })
       .catch((err: Error) => setError(err.message))
@@ -64,7 +64,7 @@ export default function GrammarReviewPage() {
   }, []);
 
   useEffect(() => {
-    loadBatch(0);
+    loadBatch();
   }, [loadBatch]);
 
   const current = cards[index];
@@ -210,7 +210,7 @@ export default function GrammarReviewPage() {
           {hasMore && (
             <button
               type="button"
-              onClick={() => loadBatch(nextOffset)}
+              onClick={loadBatch}
               className="rounded-full bg-[var(--color-primary)] px-8 py-3 text-sm font-semibold text-white"
             >
               繼續下一組 →
@@ -221,7 +221,7 @@ export default function GrammarReviewPage() {
             onClick={() => {
               setStats(EMPTY_STATS);
               leechesRef.current = [];
-              loadBatch(0);
+              loadBatch();
             }}
             className="rounded-full bg-stone-100 px-6 py-3 text-sm font-semibold text-stone-700"
           >
@@ -287,11 +287,6 @@ export default function GrammarReviewPage() {
               label={`播放「${current!.grammar_point}」的發音`}
               caption="點我發音"
             />
-            {usage?.semantic_concept && (
-              <p className="mt-4 whitespace-pre-wrap text-base text-stone-500">
-                {renderFormattedText(usage.semantic_concept)}
-              </p>
-            )}
           </>
         }
         back={
@@ -299,6 +294,11 @@ export default function GrammarReviewPage() {
             <p className="whitespace-pre-wrap text-2xl font-semibold text-[var(--color-primary-dark)]">
               {renderFormattedText(meaning)}
             </p>
+            {usage?.semantic_concept && usage.semantic_concept !== meaning && (
+              <p className="mt-3 whitespace-pre-wrap text-base text-stone-500">
+                {renderFormattedText(usage.semantic_concept)}
+              </p>
+            )}
             {usage?.connection_rule && (
               <p className="mt-4 whitespace-pre-wrap text-left text-sm text-stone-600">
                 <span className="font-semibold">接續：</span>

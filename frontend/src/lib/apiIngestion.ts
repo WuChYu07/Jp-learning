@@ -1,4 +1,5 @@
 import { API_BASE, fetchWithRetry, request } from "./apiClient";
+import { formatApiError } from "./apiTransport";
 import type {
   IngestionResponse,
   NotionSyncPreview,
@@ -22,19 +23,21 @@ export const ingestionApi = {
     const res = await fetchWithRetry(
       `${API_BASE}/api/v1/ingestion/upload?focus=${focus}`,
       { method: "POST", headers, body: form },
+      { timeoutMs: 5 * 60_000 },
     );
     if (!res.ok) {
       const detail = await res.text();
-      throw new Error(detail || res.statusText);
+      throw new Error(formatApiError(detail, res.statusText));
     }
     return res.json() as Promise<IngestionResponse>;
   },
 
   parseText: (text: string, focus: "vocabulary" | "grammar" | "both" = "both") =>
-    request<TextParsePreview>("/api/v1/ingestion/text/parse", {
-      method: "POST",
-      body: JSON.stringify({ text, focus }),
-    }),
+    request<TextParsePreview>(
+      "/api/v1/ingestion/text/parse",
+      { method: "POST", body: JSON.stringify({ text, focus }) },
+      { timeoutMs: 5 * 60_000 },
+    ),
 
   confirmTextImport: (parsed: unknown, content_hash: string, focus: "vocabulary" | "grammar" | "both" = "both") =>
     request<IngestionResponse>("/api/v1/ingestion/text/confirm", {

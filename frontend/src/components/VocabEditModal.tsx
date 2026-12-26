@@ -38,6 +38,7 @@ function fromVocab(vocab: Vocabulary): Draft {
     example_sentences:
       def?.example_sentences && def.example_sentences.length > 0
         ? def.example_sentences.map((ex) => ({
+            ...ex, // highlights are not editable here, but must survive saving
             japanese: ex.japanese || "",
             reading: ex.reading || "",
             chinese: ex.chinese || "",
@@ -57,6 +58,7 @@ function toPayload(draft: Draft): VocabularyWriteInput {
     example_sentences: draft.example_sentences
       .filter((ex) => ex.japanese.trim())
       .map((ex) => ({
+        ...ex,
         japanese: ex.japanese.trim(),
         reading: ex.reading?.trim() || undefined,
         chinese: ex.chinese?.trim() || undefined,

@@ -37,6 +37,9 @@ export default function DashboardPage() {
       .catch(() => setPools(null));
   }, []);
 
+  /** Words reviewed at least once: everything that is no longer a new card. */
+  const vocabStarted = stats && pools ? Math.max(0, stats.vocab_total - pools.vocab.new) : 0;
+
   return (
     <div className="space-y-8">
       {/* Hero */}
@@ -140,7 +143,7 @@ export default function DashboardPage() {
                 : "—"
             }
             accent="text-sky-700"
-            suffix={stats.exam_vocab_count ? `% · ${stats.exam_vocab_count} 次` : undefined}
+            suffix={stats.exam_vocab_count ? `% · ${stats.exam_vocab_count} 次` : "尚無紀錄"}
           />
           <StatCard
             label="文法考試均分"
@@ -160,7 +163,7 @@ export default function DashboardPage() {
       )}
 
       {/* Quick-start progress */}
-      {stats && stats.vocab_total > 0 && (
+      {stats && pools && stats.vocab_total > 0 && (
         <section className="rounded-2xl bg-white p-6 ring-1 ring-orange-100">
           <div className="flex items-center justify-between">
             <p className="text-sm font-medium text-stone-700">學習進度</p>
@@ -172,23 +175,12 @@ export default function DashboardPage() {
             <div
               className="h-full rounded-full bg-gradient-to-r from-orange-300 to-[var(--color-primary)] transition-all"
               style={{
-                width: `${Math.min(
-                  100,
-                  stats.vocab_total > 0
-                    ? Math.round(
-                        ((stats.vocab_total - stats.vocab_due_count) /
-                          stats.vocab_total) *
-                          100,
-                      )
-                    : 0,
-                )}%`,
+                width: `${Math.round((vocabStarted / stats.vocab_total) * 100)}%`,
               }}
             />
           </div>
           <p className="mt-1 text-xs text-stone-400">
-            已複習{" "}
-            {Math.max(0, stats.vocab_total - stats.vocab_due_count)} /{" "}
-            {stats.vocab_total} 個單字
+            已複習過 {vocabStarted} / {stats.vocab_total} 個單字
           </p>
         </section>
       )}

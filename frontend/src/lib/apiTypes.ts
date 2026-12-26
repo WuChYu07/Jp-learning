@@ -82,6 +82,7 @@ export type GrammarUsage = {
   semantic_concept: string;
   connection_rule: string;
   meaning_zh?: string;
+  meaning_en?: string;
   meaning_blocks?: MeaningBlock[];
   example_sentences: ExampleSentence[];
 };
@@ -114,6 +115,8 @@ export type GrammarUsageWrite = {
   semantic_concept: string;
   connection_rule: string;
   meaning_zh?: string;
+  meaning_en?: string;
+  meaning_blocks?: MeaningBlock[];
   example_sentences: ExampleSentence[];
 };
 
@@ -530,6 +533,8 @@ export type GraphEdge = {
   label_zh?: string;
   note_zh?: string;
   confidence?: number;
+  /** same_meaning below the strict threshold: shown as "possibly related". */
+  loose?: boolean;
 };
 
 export type RelationGraph = {

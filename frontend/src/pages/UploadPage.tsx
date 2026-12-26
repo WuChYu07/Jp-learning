@@ -7,6 +7,7 @@ import {
   NotionSyncPreview,
   SyncReport,
   TextParsePreview,
+  formatUserFacingError,
 } from "../lib/api";
 
 type UploadTab = "csv" | "text" | "pdf" | "notion" | "jlpt";
@@ -15,6 +16,28 @@ type JlptEntityFilter = "vocab" | "grammar" | "both";
 
 export default function UploadPage() {
   const [tab, setTab] = useState<UploadTab>("csv");
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupError, setBackupError] = useState("");
+
+  async function handleBackup() {
+    setBackingUp(true);
+    setBackupError("");
+    try {
+      const data = await api.exportBackup();
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `komorebi-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setBackupError(formatUserFacingError(err));
+    } finally {
+      setBackingUp(false);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
@@ -22,14 +45,17 @@ export default function UploadPage() {
         <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold">
           匯入學習資料
         </h1>
-        <a
-          href={api.exportBackupUrl()}
-          className="shrink-0 rounded-full bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-200"
+        <button
+          type="button"
+          onClick={() => void handleBackup()}
+          disabled={backingUp}
+          className="shrink-0 rounded-full bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-200 disabled:opacity-50"
           title="下載所有單字、文法、複習紀錄與語意關聯的 JSON 備份"
         >
-          備份資料 ↓
-        </a>
+          {backingUp ? "準備中..." : "備份資料 ↓"}
+        </button>
       </div>
+      {backupError && <p className="text-sm text-red-600">備份失敗：{backupError}</p>}
 
       {/* Tab bar */}
       <div className="flex flex-wrap rounded-2xl bg-stone-100 p-1">
@@ -457,7 +483,7 @@ function NotionSync() {
               ]
                 .filter(Boolean)
                 .join("、")}
-              ，請按下方「開始同步」查看並確認。
+              ，請按下方「同步預覽」查看並確認。
             </>
           ) : (
             <>自動排程於 {formatCheckTime(scheduledCheck.checked_at)} 檢查過，沒有發現變更。</>
@@ -466,7 +492,7 @@ function NotionSync() {
       )}
 
       <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800 ring-1 ring-emerald-200">
-        不消耗 AI Token · 流程：同步預覽 → 勾選新增／更新 → 確認匯入
+        只有第一次看到的標題需要分類時才用一次 AI · 流程：同步預覽 → 勾選新增／更新 → 確認匯入
         <br />
         <span className="text-emerald-700">
           綠色＝全新 · 橘色＝有變更（預設只更新圖片／meta，勾「強制覆蓋」才整筆替換）· 無變更項目不顯示
@@ -853,7 +879,6 @@ function NotionSync() {
 
 function CsvUpload() {
   const [file, setFile] = useState<File | null>(null);
-  const [focus, setFocus] = useState<FocusType>("both");
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<IngestionResponse | null>(null);
   const [error, setError] = useState("");
@@ -865,7 +890,7 @@ function CsvUpload() {
     setError("");
     setResult(null);
     try {
-      const res = await api.uploadFile(file, focus);
+      const res = await api.uploadFile(file);
       setResult(res);
       setFile(null);
     } catch (e) {
@@ -878,9 +903,9 @@ function CsvUpload() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-stone-600">
-        上傳 CSV 檔案，格式請參考{" "}
-        <code className="rounded bg-stone-100 px-1 text-xs">data/curated/vocabulary.csv</code>
-        {" "}範例。不消耗 AI Token。
+        上傳單字或文法的 CSV（UTF-8）。欄位請參考 repo 裡的{" "}
+        <code className="rounded bg-stone-100 px-1 text-xs">data/curated/</code>
+        ，會依欄位自動判斷是單字還是文法。不消耗 AI Token。
       </p>
 
       <DropZone
@@ -890,7 +915,6 @@ function CsvUpload() {
         inputRef={inputRef}
         hint="支援 CSV 檔案"
       />
-      <FocusSelector value={focus} onChange={setFocus} />
       <UploadButton
         disabled={!file || uploading}
         loading={uploading}

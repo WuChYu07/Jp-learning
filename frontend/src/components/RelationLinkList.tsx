@@ -21,14 +21,10 @@ export const RELATION_COLORS: Record<LinkRelationType, string> = {
   derived: "#059669",
 };
 
-// same_meaning links below this confidence are the looser "possibly
-// related" tier (EMBEDDING_SIMILARITY_THRESHOLD backend default) rather
-// than a strict same-meaning match — shown as an outline badge instead of
-// solid fill so the lower confidence is visible at a glance.
-const STRICT_CONFIDENCE = 0.93;
-
+/** The looser "possibly related" tier, shown as an outline badge instead of a
+ * solid one. The backend decides, since it knows the configured threshold. */
 export function isLooseSameMeaning(edge: GraphEdge): boolean {
-  return edge.relation_type === "same_meaning" && (edge.confidence ?? 1) < STRICT_CONFIDENCE;
+  return edge.loose === true;
 }
 
 type Props = {

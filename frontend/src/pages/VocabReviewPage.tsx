@@ -36,31 +36,29 @@ export default function VocabReviewPage() {
   const [submitting, setSubmitting] = useState(false);
   const [batchDone, setBatchDone] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [nextOffset, setNextOffset] = useState(0);
   const [totalVocab, setTotalVocab] = useState(0);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<SessionStats>(EMPTY_STATS);
   const [lastDelta, setLastDelta] = useState<string | null>(null);
 
-  const currentOffset = useRef(0);
   /** Cards swiped left ("again") this session that haven't been re-rated
    * "good"/"easy" yet — carried across batches so they keep resurfacing. */
   const leechesRef = useRef<Vocabulary[]>([]);
 
-  const loadBatch = useCallback((offset: number) => {
+  /** Rated cards leave the due queue, so every batch starts at its front;
+   * moving an offset forward as well would skip cards. */
+  const loadBatch = useCallback(() => {
     setError("");
     setLoading(true);
     setBatchDone(false);
-    currentOffset.current = offset;
 
     api
-      .dueVocab(BATCH_SIZE, offset)
+      .dueVocab(BATCH_SIZE)
       .then((batch) => {
         setCards(interleaveLeeches(batch.items, leechesRef.current));
         setIndex(0);
         setFlipped(false);
         setHasMore(batch.has_more);
-        setNextOffset(batch.next_offset);
         setTotalVocab(batch.total);
       })
       .catch((err: Error) => setError(err.message))
@@ -68,7 +66,7 @@ export default function VocabReviewPage() {
   }, []);
 
   useEffect(() => {
-    loadBatch(0);
+    loadBatch();
   }, [loadBatch]);
 
   const current = cards[index];
@@ -149,14 +147,10 @@ export default function VocabReviewPage() {
     }
   }
 
-  function handleContinue() {
-    loadBatch(nextOffset);
-  }
-
   function handleRestart() {
     setStats(EMPTY_STATS);
     leechesRef.current = [];
-    loadBatch(0);
+    loadBatch();
   }
 
   if (loading) {
@@ -233,7 +227,7 @@ export default function VocabReviewPage() {
           {hasMore && (
             <button
               type="button"
-              onClick={handleContinue}
+              onClick={loadBatch}
               className="rounded-full bg-[var(--color-primary)] px-8 py-3 text-sm font-semibold text-white shadow-md transition hover:shadow-lg active:scale-95"
             >
               繼續下一組 →

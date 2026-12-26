@@ -25,8 +25,9 @@ export const songsApi = {
     paste_zh?: string | null;
     enrich?: boolean;
   }) =>
-    request<SongDetail>("/api/v1/songs/select", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+    request<SongDetail>(
+      "/api/v1/songs/select",
+      { method: "POST", body: JSON.stringify(payload) },
+      { timeoutMs: 5 * 60_000 },
+    ),
 };

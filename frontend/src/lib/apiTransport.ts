@@ -12,6 +12,8 @@ export class ApiWakeError extends Error {
 const WAKE_STATUS = new Set([502, 503, 504, 524]);
 const MAX_ATTEMPTS = 3;
 const TIMEOUT_MS = 45_000;
+/** AI calls behind a POST can take longer than a read. */
+const WRITE_TIMEOUT_MS = 120_000;
 const RETRY_DELAY_MS = 2_000;
 
 function sleep(ms: number) {
@@ -57,17 +59,19 @@ export async function fetchWithRetry(
   init?: RequestInit,
   opts?: {
     onRetry?: (attempt: number) => void;
-    /** Override the default 45s per-attempt timeout (e.g. for large Notion pages). */
+    /** Override the default per-attempt timeout (45s for reads, 2 min for writes). */
     timeoutMs?: number;
-    /** Override the default 3 attempts. Use 1 for slow-but-legitimate calls where
-     * retrying would just restart the same expensive work. */
+    /** Override the default attempts: 3 for reads, 1 for writes. A write that timed
+     * out may still have gone through, and sending it again would count a review
+     * twice or pay for the same AI call twice. */
     maxAttempts?: number;
     /** Override the default "waking up" copy shown when all attempts fail. */
     wakeMessage?: string;
   },
 ): Promise<Response> {
-  const timeoutMs = opts?.timeoutMs ?? TIMEOUT_MS;
-  const maxAttempts = opts?.maxAttempts ?? MAX_ATTEMPTS;
+  const isRead = (init?.method ?? "GET").toUpperCase() === "GET";
+  const timeoutMs = opts?.timeoutMs ?? (isRead ? TIMEOUT_MS : WRITE_TIMEOUT_MS);
+  const maxAttempts = opts?.maxAttempts ?? (isRead ? MAX_ATTEMPTS : 1);
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {

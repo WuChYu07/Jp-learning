@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import type { ExampleSentence, Grammar, GrammarWriteInput } from "../lib/api";
+import type { ExampleSentence, Grammar, GrammarUsage, GrammarWriteInput } from "../lib/api";
 import { autoGrow } from "../lib/autoGrow";
 
 type UsageDraft = {
@@ -7,6 +7,8 @@ type UsageDraft = {
   connection_rule: string;
   meaning_zh: string;
   example_sentences: ExampleSentence[];
+  /** Not editable here; kept so that saving does not drop them. */
+  kept?: Pick<GrammarUsage, "meaning_zh" | "meaning_en" | "meaning_blocks">;
 };
 
 type FormDraft = {
@@ -46,6 +48,11 @@ function fromGrammar(grammar: Grammar): FormDraft {
             semantic_concept: usage.semantic_concept || "",
             connection_rule: usage.connection_rule || "",
             meaning_zh: usage.meaning_zh || "",
+            kept: {
+              meaning_zh: usage.meaning_zh,
+              meaning_en: usage.meaning_en,
+              meaning_blocks: usage.meaning_blocks,
+            },
             example_sentences:
               usage.example_sentences.length > 0
                 ? usage.example_sentences.map((ex) => ({
@@ -76,6 +83,11 @@ function toPayload(draft: FormDraft): GrammarWriteInput {
       semantic_concept: usage.semantic_concept.trim() || draft.grammar_point.trim(),
       connection_rule: usage.connection_rule.trim(),
       meaning_zh: usage.meaning_zh.trim() || undefined,
+      // The blocks are the same meaning laid out in parts, so they only stay
+      // while the meaning itself was not changed.
+      ...(usage.kept && usage.meaning_zh.trim() === (usage.kept.meaning_zh ?? "").trim()
+        ? { meaning_en: usage.kept.meaning_en, meaning_blocks: usage.kept.meaning_blocks }
+        : {}),
       example_sentences: usage.example_sentences
         .filter((ex) => ex.japanese.trim())
         .map((ex) => ({

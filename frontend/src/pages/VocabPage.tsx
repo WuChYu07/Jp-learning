@@ -55,6 +55,7 @@ export default function VocabPage() {
   );
   const [editing, setEditing] = useState(false);
   const detailReqId = useRef(0);
+  const loadedOnce = useRef(false);
   const viewedIds = useRef<Set<string>>(new Set());
   const loadHint = useSlowLoadHint(loading);
 
@@ -71,10 +72,10 @@ export default function VocabPage() {
       });
       setTotal(res.total);
       setItems((prev) => (append ? [...prev, ...res.items] : res.items));
-      if (!append) {
-        const navId = (location.state as { vocabularyId?: string } | null)?.vocabularyId;
-        setSelectedId(navId || null);
-      }
+      // The first load keeps an entry opened through a link; a new search or
+      // filter starts without a selection.
+      if (!append && loadedOnce.current) setSelectedId(null);
+      loadedOnce.current = true;
     } catch (err) {
       setError(formatUserFacingError(err));
     } finally {
@@ -181,6 +182,7 @@ export default function VocabPage() {
       await api.deleteVocab(selected.id);
       const next = items.filter((item) => item.id !== selected.id);
       setItems(next);
+      setTotal((n) => Math.max(0, n - 1));
       setSelectedId(next[0]?.id ?? null);
       setSelected(null);
     } catch (err) {
@@ -189,22 +191,6 @@ export default function VocabPage() {
       setDeleting(false);
     }
   }
-
-  const filtered = useMemo(() => {
-    // Server already filters by q; keep a light client pass for meaning_zh edge cases.
-    const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((v) => {
-      const { primary } = vocabDisplay(v.word, v.reading);
-      const meaning = v.meaning_zh || "";
-      return (
-        v.word.toLowerCase().includes(q) ||
-        (v.reading || "").toLowerCase().includes(q) ||
-        primary.toLowerCase().includes(q) ||
-        meaning.toLowerCase().includes(q)
-      );
-    });
-  }, [items, query]);
 
   const hasMore = items.length < total;
 
@@ -247,9 +233,7 @@ export default function VocabPage() {
           className="min-w-[180px] flex-1 rounded-full bg-white px-4 py-2 text-sm ring-1 ring-orange-100"
         />
         <p className="text-xs text-stone-400">
-          {filtered.length}
-          {query ? ` / ${items.length}` : ""} 筆
-          {!query && total > items.length ? `（已載入，共 ${total}）` : ""}
+          {items.length} 筆{hasMore ? `（已載入，共 ${total}）` : ""}
         </p>
       </div>
 
@@ -270,7 +254,7 @@ export default function VocabPage() {
               selectedId ? "hidden md:block" : "block"
             }`}
           >
-            {filtered.map((item) => {
+            {items.map((item) => {
               const { primary, secondary } = vocabDisplay(item.word, item.reading);
               return (
                 <button
@@ -294,10 +278,10 @@ export default function VocabPage() {
                 </button>
               );
             })}
-            {filtered.length === 0 && (
+            {items.length === 0 && (
               <p className="py-8 text-center text-sm text-stone-400">沒有符合的單字</p>
             )}
-            {hasMore && !query && (
+            {hasMore && (
               <button
                 type="button"
                 disabled={loadingMore}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, GraphNode, RelationGraph } from "../lib/api";
+import { api, GraphNode, RelationGraph, formatUserFacingError } from "../lib/api";
 import { vocabDisplay } from "../lib/vocabDisplay";
 import { RELATION_COLORS, RELATION_LABELS, isLooseSameMeaning } from "./RelationLinkList";
 
@@ -24,6 +24,7 @@ export default function RelationHints({ entityId, entityType, center = false }: 
   const navigate = useNavigate();
   const [graph, setGraph] = useState<RelationGraph | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState("");
 
   const fetchRelations = () =>
     entityType === "vocabulary"
@@ -86,6 +87,7 @@ export default function RelationHints({ entityId, entityType, center = false }: 
 
   const handleSync = async () => {
     setSyncing(true);
+    setSyncError("");
     try {
       if (entityType === "vocabulary") {
         await api.syncVocabSemanticLinks(entityId);
@@ -93,6 +95,8 @@ export default function RelationHints({ entityId, entityType, center = false }: 
         await api.syncGrammarSemanticLinks(entityId);
       }
       load();
+    } catch (err) {
+      setSyncError(formatUserFacingError(err));
     } finally {
       setSyncing(false);
     }
@@ -127,6 +131,7 @@ export default function RelationHints({ entityId, entityType, center = false }: 
             {syncing ? "計算中..." : "計算語意關聯"}
           </button>
         </div>
+        {syncError && <p className="mt-2 text-xs text-red-600">{syncError}</p>}
       </div>
     );
   }
@@ -146,6 +151,7 @@ export default function RelationHints({ entityId, entityType, center = false }: 
           {syncing ? "計算中..." : "重新計算"}
         </button>
       </div>
+      {syncError && <p className="text-xs text-red-600">{syncError}</p>}
       {relatedVocab.length > 0 && (
         <div>
           <p className="mb-1 text-[11px] text-sky-800">近義單字</p>
