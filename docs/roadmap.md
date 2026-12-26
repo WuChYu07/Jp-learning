@@ -38,11 +38,10 @@
 | P3  | 知識圖譜語意品質    | done        | 門檻 0.93；Map 信心過濾／修剪弱連線／批次重算；學習路徑不再自動 sync（原 R6） |
 | P6  | 練習模式擴充        | done        | 複習卡發音補強；例句挖空四選一；AI 問答／帶提示翻譯＋`practice_dialogues`   |
 
-### 有空再做
+### 暫擱置
 
 | ID  | 項目       | 狀態    | 說明                                                       |
 | --- | ---------- | ------- | ---------------------------------------------------------- |
-| P4  | 匯出／備份 | pending | JSON／CSV 匯出單字、文法、SRS 進度，方便自己備份（原 R10） |
 | P6b | 配對翻牌遊戲 | deferred | Play Hub／配對翻牌暫擱置，優先練習模式                       |
 
 ### 已完成
@@ -52,6 +51,7 @@
 | R1  | JLPT 分級補齊      | done | Upload「JLPT」preview → apply                          |
 | R2  | 單字例句／補充覆蓋 | done | 老師視角 gap-fill；primary defs 缺欄 = 0        |
 | R3  | 文法複習／測驗     | done | 文法閃卡 SRS + 文法四選一                              |
+| P4  | 匯出／備份         | done | 匯入頁「備份資料」下載全部資料表的 JSON（原 R10）      |
 | P5  | 冷啟動體感         | done | Render 喚醒提示、連線重試與錯誤提示                    |
 | F1  | 複習動機輕量包     | done | streak／每日 20 張目標、四檔評分、錯題回 SRS           |
 | F2  | 日文發音           | done | Web Speech `ja-JP`；單字／文法詳情與複習卡可播放       |
@@ -69,12 +69,12 @@
 
 ## 已具備（對照用，勿當待辦）
 
-- 單字庫／單字卡、文法中心、單字／文法四選一、翻譯測驗、Dashboard
+- 單字庫／單字卡、文法中心、單字／文法四選一、挖空、翻譯測驗、AI 練習、唱歌學文法、Dashboard
 - 單字＋文法閃卡 SRS（SM-2）、考試分寫入 `exam_attempts`
 - Notion／CSV／文字匯入、JLPT unknown 批次、知識圖譜
 - 單字／文法手修與 AI 草稿 → 確認小視窗才寫入
 - List API 輕量化；Gemini 多 key failover
-- Solo：`AUTH_ENABLED=false` + singleton owner
+- Solo：`AUTH_ENABLED=false` + singleton owner，整站用一組密碼登入
 
 ---
 
@@ -115,8 +115,7 @@
 ## 建議下一步順序（個人用）
 
 1. **P1** — 手機開得出、學得了（部署核對 + 小螢幕摩擦）
-2. **P4** — 備份匯出（有痛點再做）
-3. 部署後於 Supabase 執行 `migrations/014_practice_dialogues.sql`（AI 練習紀錄表）
+2. 在 Supabase 執行還沒跑過的 migration，最新的是 `025_close_open_policies.sql`（關掉開放給所有人的 RLS 規則）
 
 細節部署步驟見 **[docs/deploy-a.md](deploy-a.md)**。
 

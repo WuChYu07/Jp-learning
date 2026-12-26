@@ -52,16 +52,20 @@
 | `GEMINI_API_KEYS` | 可選：備援 key，逗號分隔（額度用完自動切換） |
 | `GEMINI_MODEL` | 例如 `gemini-2.5-flash` |
 | `AUTH_ENABLED` | `false`（單人） |
+| `ADMIN_PASSWORD_HASH` | 登入密碼的 bcrypt hash（產生指令見 `backend/.env.example`） |
+| `SITE_AUTH_SECRET` | 登入 token 的簽章密鑰（同上） |
 | `SSL_VERIFY` | `true` |
 
+兩個登入變數都沒填的話，網站登不進去，所有 API 都會拒絕。
+
 選填：`NOTION_TOKEN`、`NOTION_VOCAB_PAGE_ID`、`NOTION_GRAMMAR_PAGE_ID`（單人模式不需 `DEV_USER_ID`）
+
+要讓 GitHub Actions 每三天檢查一次 Notion：後端設 `SCHEDULED_SYNC_TOKEN`（自己產生的長亂數），再到 GitHub repo 的 **Settings → Secrets → Actions** 加同值的 `SCHEDULED_SYNC_TOKEN`，以及 `BACKEND_URL`（Render 網址，不要結尾 `/`）。
 
 ### 前端（從 `frontend/.env`）
 
 | 變數名 | 值 |
 |--------|-----|
-| `VITE_SUPABASE_URL` | 同本機 |
-| `VITE_SUPABASE_ANON_KEY` | publishable／anon（**不是** service role） |
 | `VITE_API_BASE` | **第 2 步做完才有**（Render 網址，不要結尾 `/`） |
 
 ---
@@ -141,8 +145,6 @@
 | Name | Value |
 |------|--------|
 | `VITE_API_BASE` | Render 網址，如 `https://komorebi-api.onrender.com`（無結尾 `/`） |
-| `VITE_SUPABASE_URL` | 同本機 |
-| `VITE_SUPABASE_ANON_KEY` | 同本機 |
 
 勾選 **Production** → **Deploy**。
 
@@ -165,7 +167,7 @@ CORS_ORIGINS=https://jp-learning-xxxx.vercel.app
 ## 第 4 步：手機實測
 
 1. 手機打開 **Vercel** 網址  
-2. 測：Dashboard → 單字庫 → 單字卡 → 測驗  
+2. 用你設定的密碼登入，再測：Dashboard → 單字庫 → 單字卡 → 測驗  
 3. iPhone：分享 → **加入主畫面**
 
 **第一次很慢是正常的**（Render 冷啟動）。醒來後再操作會快很多。
@@ -200,7 +202,8 @@ Render／Vercel 連 GitHub 後通常會自動重新部署。
 ## 安全提醒
 
 - Service Role、Gemini Key **只**放 Render Environment  
-- 前端只放 Supabase publishable／anon  
+- 前端只需要 `VITE_API_BASE`，不放任何 key；資料一律經過後端  
+- 資料庫請跑到 `025_close_open_policies.sql`：它關掉早期開放給所有人讀寫的 RLS 規則  
 - 不要 commit `.env`
 
 ---
