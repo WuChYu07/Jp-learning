@@ -94,14 +94,6 @@ def mark_exhausted(api_key: str) -> None:
         )
 
 
-def reset_exhausted() -> None:
-    """Clear in-memory exhausted markers (e.g. after midnight / process restart)."""
-    with _lock:
-        _exhausted.clear()
-        global _preferred_index
-        _preferred_index = 0
-
-
 def _ordered_keys() -> list[str]:
     keys = gemini_keys()
     if not keys:

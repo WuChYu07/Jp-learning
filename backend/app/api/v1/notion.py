@@ -1,5 +1,6 @@
 """Notion sync endpoints: preview → confirm."""
 
+import hmac
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -11,6 +12,9 @@ from app.models.schemas.notion import NotionConfirmRequest, NotionSyncPreview, N
 from app.services.notion_sync_service import notion_sync_service
 
 router = APIRouter()
+# Mounted outside the site login in main.py: a cron job has no login token, it
+# sends SCHEDULED_SYNC_TOKEN instead.
+scheduled_router = APIRouter()
 
 
 @router.post("/sync", response_model=NotionSyncPreview | IngestionResponse)
@@ -68,12 +72,14 @@ def notion_sync_status() -> dict:
     return notion_sync_service.get_status()
 
 
-@router.post("/scheduled-check")
+@scheduled_router.post("/scheduled-check")
 def scheduled_notion_check(
     x_scheduled_sync_token: Annotated[str | None, Header()] = None,
 ) -> dict:
     """Preview-only check for unattended callers (e.g. a GitHub Actions cron).
     Never writes content; a human still confirms via the Upload page."""
-    if not settings.SCHEDULED_SYNC_TOKEN or x_scheduled_sync_token != settings.SCHEDULED_SYNC_TOKEN:
+    expected = settings.SCHEDULED_SYNC_TOKEN
+    given = x_scheduled_sync_token or ""
+    if not expected or not hmac.compare_digest(given.encode(), expected.encode()):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid sync token")
     return notion_sync_service.run_scheduled_check()

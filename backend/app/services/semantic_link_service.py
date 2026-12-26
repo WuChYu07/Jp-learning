@@ -17,6 +17,7 @@ from uuid import UUID
 from supabase import Client
 
 from app.core.config import settings
+from app.db.paging import fetch_all
 from app.db.supabase import get_supabase_client
 from app.models.schemas.links import (
     ContentLinkCreate,
@@ -79,12 +80,12 @@ class SemanticLinkService:
     def sync_vocabulary(self, vocabulary_id: UUID, *, force: bool = False) -> dict:
         row = (
             self.db.table("vocabularies")
-            .select("id, word, reading")
+            .select("id, word, reading, sync_status")
             .eq("id", str(vocabulary_id))
             .maybe_single()
             .execute()
         )
-        if row is None or not row.data:
+        if row is None or not row.data or row.data.get("sync_status") == "archived":
             return {"ok": False, "reason": "not_found"}
 
         definitions = (
@@ -344,7 +345,18 @@ class SemanticLinkService:
             meaning = (row.get("meaning_zh") or "").strip().lower()
             if len(meaning) >= _MIN_EXACT_MATCH_LEN and meaning in normalized_targets:
                 matched.add(other_id)
-        return matched
+        if not matched:
+            return matched
+
+        content_table = "grammars" if entity_type == LinkEntityType.GRAMMAR else "vocabularies"
+        active = (
+            self.db.table(content_table)
+            .select("id")
+            .in_("id", sorted(matched))
+            .neq("sync_status", "archived")
+            .execute()
+        ).data or []
+        return {row["id"] for row in active}
 
     def prune_weak_embedding_links(
         self,
@@ -355,13 +367,13 @@ class SemanticLinkService:
         floor = (
             settings.EMBEDDING_RELATED_THRESHOLD if min_confidence is None else min_confidence
         )
-        rows = (
-            self.db.table("content_links")
+        rows = fetch_all(
+            lambda: self.db.table("content_links")
             .select("id, confidence, origin")
             .eq("relation_type", LinkRelationType.SAME_MEANING.value)
             .in_("origin", list(_AUTO_ORIGINS))
-            .execute()
-        ).data or []
+            .order("id")
+        )
 
         to_delete = [
             row["id"]
@@ -411,7 +423,7 @@ class SemanticLinkService:
 
         if LinkEntityType.GRAMMAR in types:
             rows = self._select_priority_batch(
-                "grammars", LinkEntityType.GRAMMAR, per_type, filter_archived=True
+                "grammars", LinkEntityType.GRAMMAR, per_type
             )
             for row in rows:
                 totals["entities"] += 1
@@ -430,7 +442,7 @@ class SemanticLinkService:
 
         if LinkEntityType.VOCABULARY in types:
             rows = self._select_priority_batch(
-                "vocabularies", LinkEntityType.VOCABULARY, per_type, filter_archived=False
+                "vocabularies", LinkEntityType.VOCABULARY, per_type
             )
             for row in rows:
                 totals["entities"] += 1
@@ -460,17 +472,18 @@ class SemanticLinkService:
         table: str,
         entity_type: LinkEntityType,
         cap: int | None,
-        *,
-        filter_archived: bool,
     ) -> list[dict]:
         """Rows needing a semantic sync, never-embedded first (in updated_at
         desc order); already-embedded rows fill any remaining `cap` budget.
         cap=None returns every never-embedded row, uncapped.
         """
-        query = self.db.table(table).select("id, updated_at")
-        if filter_archived:
-            query = query.neq("sync_status", "archived")
-        all_rows = query.order("updated_at", desc=True).execute().data or []
+        all_rows = fetch_all(
+            lambda: self.db.table(table)
+            .select("id, updated_at")
+            .neq("sync_status", "archived")
+            .order("updated_at", desc=True)
+            .order("id")
+        )
         all_ids = [row["id"] for row in all_rows]
 
         embedded_ids: set[str] = set()
@@ -506,23 +519,8 @@ class SemanticLinkService:
         entity_id: UUID,
         vector: list[float],
     ) -> list[dict]:
-        # ANN path (pgvector HNSW index via the match_content_embeddings RPC) —
-        # disabled in favor of brute-force below; corpus is small enough that
-        # exact search costs nothing noticeable. See _match_neighbors_fallback.
-        # try:
-        #     result = self.db.rpc(
-        #         "match_content_embeddings",
-        #         {
-        #             "query_embedding": vector,
-        #             "match_entity_type": entity_type.value,
-        #             "match_count": settings.EMBEDDING_MATCH_TOP_K,
-        #             "exclude_id": str(entity_id),
-        #         },
-        #     ).execute()
-        #     return result.data or []
-        # except Exception:
-        #     logger.exception("match_content_embeddings RPC failed; falling back")
-        #     return self._match_neighbors_fallback(entity_type, entity_id, vector)
+        # Exact search instead of the match_content_embeddings RPC (HNSW index,
+        # approximate): the library is small enough that scanning it is fast.
         return self._match_neighbors_fallback(entity_type, entity_id, vector)
 
     def _match_neighbors_fallback(
@@ -537,14 +535,14 @@ class SemanticLinkService:
         Dedupes to the best-scoring row per entity_id, matching the RPC's
         behavior now that an entity can have multiple sense rows.
         """
-        rows = (
-            self.db.table("content_embeddings")
+        rows = fetch_all(
+            lambda: self.db.table("content_embeddings")
             .select("entity_id, embedding")
             .eq("entity_type", entity_type.value)
             .neq("entity_id", str(entity_id))
-            .limit(20000)
-            .execute()
-        ).data or []
+            .order("entity_id")
+            .order("sense_index")
+        )
 
         best_by_entity: dict[str, float] = {}
         for row in rows:

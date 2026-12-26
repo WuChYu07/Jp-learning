@@ -6,14 +6,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.config import settings
 from app.core.security import verify_access_token
 from app.core.site_auth import verify_token as verify_site_token
-from app.services.owner_service import SINGLETON_OWNER_ID
+from app.services.owner_service import owner_id
 
 bearer_scheme = HTTPBearer(auto_error=False)
-
-
-def _single_user_id() -> str:
-    """Solo mode always has a stable owner id (no login / env setup)."""
-    return (settings.DEV_USER_ID or "").strip() or settings.SINGLETON_OWNER_ID or SINGLETON_OWNER_ID
 
 
 async def get_effective_user_id(
@@ -21,7 +16,7 @@ async def get_effective_user_id(
 ) -> str | None:
     """Return user id from JWT, or the singleton owner when auth is disabled."""
     if not settings.AUTH_ENABLED:
-        return _single_user_id()
+        return owner_id()
 
     if credentials is None:
         raise HTTPException(
@@ -62,7 +57,7 @@ async def get_optional_user_id(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> str | None:
     if not settings.AUTH_ENABLED:
-        return _single_user_id()
+        return owner_id()
     if credentials is None:
         return None
     try:

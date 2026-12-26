@@ -4,7 +4,83 @@ from __future__ import annotations
 
 import hashlib
 import random
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from app.db.paging import fetch_all
+
+COOLDOWN_HOURS = 24
+
+
+@dataclass
+class ReviewPools:
+    """Everything the review deck is built from, for one user and one content type."""
+
+    active_total: int
+    due_ids: list[str]
+    due_overdue_hours: dict[str, float]
+    new_ids: list[str]
+    score_by_id: dict[str, float]
+    cooldown_ids: set[str]
+
+
+def load_review_pools(
+    db: Any,
+    user_id: str,
+    *,
+    content_table: str,
+    progress_table: str,
+    id_column: str,
+) -> ReviewPools:
+    """Read progress and content rows. Archived content is left out of every pool."""
+    now = datetime.now(UTC)
+    active_ids = [
+        row["id"]
+        for row in fetch_all(
+            lambda: db.table(content_table)
+            .select("id, created_at")
+            .neq("sync_status", "archived")
+            .order("created_at")
+            .order("id")
+        )
+    ]
+    active = set(active_ids)
+    progress = [
+        row
+        for row in fetch_all(
+            lambda: db.table(progress_table)
+            .select(f"{id_column}, review_score, updated_at, next_review_date")
+            .eq("user_id", user_id)
+            .order(id_column)
+        )
+        if row[id_column] in active
+    ]
+
+    due: list[tuple[float, str]] = []
+    cooldown_ids: set[str] = set()
+    for row in progress:
+        overdue = (now - _parse_time(row["next_review_date"])).total_seconds() / 3600
+        if overdue >= 0:
+            due.append((overdue, row[id_column]))
+        updated_at = row.get("updated_at")
+        if updated_at and now - _parse_time(updated_at) <= timedelta(hours=COOLDOWN_HOURS):
+            cooldown_ids.add(row[id_column])
+    due.sort(key=lambda item: -item[0])  # most overdue first
+
+    seen = {row[id_column] for row in progress}
+    return ReviewPools(
+        active_total=len(active_ids),
+        due_ids=[content_id for _, content_id in due],
+        due_overdue_hours={content_id: hours for hours, content_id in due},
+        new_ids=[content_id for content_id in active_ids if content_id not in seen],
+        score_by_id={row[id_column]: float(row.get("review_score") or 0) for row in progress},
+        cooldown_ids=cooldown_ids,
+    )
+
+
+def _parse_time(value: object) -> datetime:
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
 
 
 def daily_seed(user_id: str, salt: str = "") -> int:

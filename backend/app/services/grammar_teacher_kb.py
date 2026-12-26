@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from curriculum.grammar_kb import normalize_pattern
+from app.services.grammar_kb import normalize_pattern
 
 
 @dataclass(frozen=True)
@@ -171,14 +171,14 @@ TEACHER_GRAMMAR: dict[str, TeacherGrammarEntry] = {
         common_mistakes="不要與 として（作為）混淆",
         jlpt="N2",
     ),
-    "〜てからでなけらば": TeacherGrammarEntry(
+    "〜てからでなければ": TeacherGrammarEntry(
         meaning_zh="不…就不能…（必須先…）",
         connection_rule="Vて + からでなければ",
         example_jp="許可をもらってからでなければ行けません。",
         example_zh="不取得許可就不能去。",
         usage_when="強調必須先完成前一動作，才能做後者",
         usage_avoid="單純時間順序 → 用 てから 即可",
-        common_mistakes="でなけらば 為口語/筆記縮寫，正式寫法為 でなければ",
+        common_mistakes="與 てからでないと 意思相同，語氣較正式",
         jlpt="N2",
     ),
     "〜てからでないと": TeacherGrammarEntry(

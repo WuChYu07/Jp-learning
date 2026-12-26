@@ -55,6 +55,7 @@ def main() -> None:
         rows = (
             db.table("vocabularies")
             .select("id, word")
+            .neq("sync_status", "archived")
             .order("word")
             .limit(args.limit)
             .execute()

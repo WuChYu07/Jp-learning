@@ -13,10 +13,8 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import sys
 from pathlib import Path
-from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -40,7 +38,7 @@ def load_vocabulary(clear: bool = False) -> int:
         db.table("vocabularies").delete().neq("id", "00000000-0000-0000-0000-000000000000").execute()
         print("  [clear] vocabulary tables truncated")
 
-    rows = list(csv.DictReader(VOCAB_CSV.open(encoding="utf-8")))
+    rows = list(csv.DictReader(VOCAB_CSV.open(encoding="utf-8-sig")))
     print(f"  Reading {len(rows)} vocabulary rows from CSV")
 
     inserted = 0
@@ -104,7 +102,7 @@ def load_vocabulary(clear: bool = False) -> int:
             "sort_order": 0,
             "part_of_speech": pos,
             "meaning_zh": meaning,
-            "example_sentences": json.dumps(example_sentences, ensure_ascii=False),
+            "example_sentences": example_sentences,
         }).execute()
 
         inserted += 1
@@ -123,7 +121,7 @@ def load_grammar(clear: bool = False) -> int:
         db.table("grammars").delete().neq("id", "00000000-0000-0000-0000-000000000000").execute()
         print("  [clear] grammar tables truncated")
 
-    rows = list(csv.DictReader(GRAMMAR_CSV.open(encoding="utf-8")))
+    rows = list(csv.DictReader(GRAMMAR_CSV.open(encoding="utf-8-sig")))
     print(f"  Reading {len(rows)} grammar rows from CSV")
 
     inserted = 0
@@ -195,7 +193,7 @@ def load_grammar(clear: bool = False) -> int:
             "semantic_concept": semantic_concept or grammar_point,
             "connection_rule": connection_rule or "",
             "meaning_zh": meaning_zh or None,
-            "example_sentences": json.dumps(example_sentences, ensure_ascii=False),
+            "example_sentences": example_sentences,
         }).execute()
 
     print(f"  [grammar] Inserted {inserted} new grammar points (skipped duplicates)")

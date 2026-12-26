@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 from google.genai import types
 
-from app.core.config import settings
-from app.services.gemini_client import gemini_keys, run_with_key_failover
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.core.config import settings  # noqa: E402
+from app.services.gemini_client import gemini_keys, run_with_key_failover  # noqa: E402
 
 
 def main() -> None:

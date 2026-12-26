@@ -103,11 +103,6 @@ def build_sections(blocks: list[FlatBlock]) -> list[SectionPreview]:
     return sections
 
 
-def attach_images_to_sections(sections: list[SectionPreview]) -> list[SectionPreview]:
-    """No-op helper — images are attached during build_sections; kept for Phase 1 reuse."""
-    return sections
-
-
 def _collect_orphan_images(sections: list[SectionPreview]) -> list[str]:
     orphans: list[str] = []
     for section in sections:

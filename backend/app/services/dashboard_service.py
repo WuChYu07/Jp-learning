@@ -7,9 +7,12 @@ from datetime import UTC, datetime
 from pydantic import BaseModel
 from supabase import Client
 
+from app.db.paging import fetch_all
 from app.db.supabase import get_supabase_client
 from app.services.grammar_service import grammar_service
-from app.services.review_activity_service import review_activity_service
+from app.services.link_service import jlpt_group
+from app.services.review_activity_service import current_streak, review_activity_service
+from app.services.score_service import score_service
 from app.services.vocab_service import vocab_service
 
 _JLPT_ORDER = ["N5", "N4", "N3", "N2", "N1", "unknown"]
@@ -53,9 +56,18 @@ class DashboardService:
     def __init__(self, db: Client | None = None) -> None:
         self.db = db or get_supabase_client()
 
+    def _active_count(self, table: str) -> int:
+        return (
+            self.db.table(table)
+            .select("id", count="exact")
+            .neq("sync_status", "archived")
+            .limit(1)
+            .execute()
+        ).count or 0
+
     def get_stats(self, user_id: str | None = None) -> DashboardStats:
-        vocab_total = self.db.table("vocabularies").select("id", count="exact").limit(1).execute().count or 0
-        grammar_total = self.db.table("grammars").select("id", count="exact").limit(1).execute().count or 0
+        vocab_total = self._active_count("vocabularies")
+        grammar_total = self._active_count("grammars")
 
         vocab_due = 0
         grammar_due = 0
@@ -76,28 +88,21 @@ class DashboardService:
             vocab_due = vocab_pools["due"] + max(0, min(vocab_pools["new"], 10))
             grammar_due = grammar_pools["due"] + max(0, min(grammar_pools["new"], 10))
 
-            progress = (
-                self.db.table("user_vocab_progress")
-                .select("review_score")
-                .eq("user_id", user_id)
-                .execute()
-            )
-            rows = progress.data or []
-            if rows:
-                review_score_avg = round(
-                    sum(float(r.get("review_score") or 0) for r in rows) / len(rows),
-                    1,
-                )
+            scores = list(score_service.score_map_for_user(user_id).values())
+            if scores:
+                review_score_avg = round(sum(scores) / len(scores), 1)
 
             profile = (
                 self.db.table("users")
-                .select("streak_days, review_points")
+                .select("streak_days, review_points, last_active_at")
                 .eq("id", user_id)
                 .maybe_single()
                 .execute()
             )
             if profile is not None and profile.data:
-                streak = profile.data.get("streak_days") or 0
+                streak = current_streak(
+                    profile.data.get("streak_days") or 0, profile.data.get("last_active_at")
+                )
                 review_points = int(profile.data.get("review_points") or 0)
 
             today_start = datetime.now(UTC).replace(
@@ -155,19 +160,27 @@ class DashboardService:
     def _jlpt_breakdown(
         self, content_table: str, progress_table: str, fk_col: str, user_id: str
     ) -> list[JlptMastery]:
-        content_rows = self.db.table(content_table).select("id, jlpt_level").execute().data or []
-        progress_rows = (
-            self.db.table(progress_table)
+        content_rows = fetch_all(
+            lambda: self.db.table(content_table)
+            .select("id, jlpt_level")
+            .neq("sync_status", "archived")
+            .order("id")
+        )
+        progress_rows = fetch_all(
+            lambda: self.db.table(progress_table)
             .select(f"{fk_col}, review_score")
             .eq("user_id", user_id)
-            .execute()
-        ).data or []
+            .order(fk_col)
+        )
         score_map = {r[fk_col]: float(r.get("review_score") or 0) for r in progress_rows}
 
         scores_by_level: dict[str, list[float]] = {}
         reviewed_by_level: dict[str, int] = {}
         for row in content_rows:
-            level = row.get("jlpt_level") or "unknown"
+            # A combined label such as "N3/N2" counts under its easiest level.
+            level = jlpt_group(row.get("jlpt_level"))
+            if level not in _JLPT_ORDER:
+                level = "unknown"
             score = score_map.get(row["id"])
             scores_by_level.setdefault(level, []).append(score if score is not None else 0.0)
             if score is not None:

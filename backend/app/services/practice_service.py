@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from supabase import Client
 
 from app.core.config import settings
+from app.db.paging import fetch_all
 from app.db.supabase import get_supabase_client
 from app.services.gemini_client import is_quota_error, run_with_key_failover
 from app.services.owner_service import ensure_owner_user
@@ -378,20 +379,19 @@ class PracticeService:
         vocab: list[str] = []
         grammar: list[str] = []
         try:
-            vrows = (
-                self.db.table("vocabularies")
+            vrows = fetch_all(
+                lambda: self.db.table("vocabularies")
                 .select("word")
-                .limit(80)
-                .execute()
-            ).data or []
+                .neq("sync_status", "archived")
+                .order("id")
+            )
             vocab = [r["word"] for r in vrows if r.get("word")]
-            grows = (
-                self.db.table("grammars")
+            grows = fetch_all(
+                lambda: self.db.table("grammars")
                 .select("grammar_point")
                 .neq("sync_status", "archived")
-                .limit(80)
-                .execute()
-            ).data or []
+                .order("id")
+            )
             grammar = [r["grammar_point"] for r in grows if r.get("grammar_point")]
         except Exception:
             logger.exception("failed to sample library hints")
@@ -405,10 +405,10 @@ class PracticeService:
         return random.choice(["daily", "academic", "travel", "work"])
 
     def _check_daily_limit(self, user_id: str | None) -> bool:
-        """Return True once today's AI practice usage reaches the configured limit.
+        """Return True once the last 24 hours' AI practice usage reaches the configured limit.
 
         Default (AI_DAILY_LIMIT_ENFORCE=false) is warn-only: usage isn't blocked
-        since this runs on the free Gemini tier and resets daily — callers surface
+        since this runs on the free Gemini tier — callers surface
         the returned flag so the UI can show a heads-up. Set
         AI_DAILY_LIMIT_ENFORCE=true to make this a hard 429 again.
         """
@@ -432,7 +432,7 @@ class PracticeService:
         if limit_reached and settings.AI_DAILY_LIMIT_ENFORCE:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"今日 AI 練習已達上限（{settings.DAILY_AI_REQUEST_LIMIT}）。明天再試。",
+                detail=f"24 小時內的 AI 練習已達上限（{settings.DAILY_AI_REQUEST_LIMIT} 次），請晚點再試。",
             )
         return limit_reached
 

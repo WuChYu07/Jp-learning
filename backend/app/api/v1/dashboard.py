@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from app.api.deps import get_optional_user_id
@@ -32,7 +32,7 @@ def get_dashboard_stats(
 @router.get("/trends", response_model=DashboardTrends)
 def get_dashboard_trends(
     user_id: Annotated[str | None, Depends(get_optional_user_id)] = None,
-    days: int = 14,
+    days: Annotated[int, Query(ge=1, le=365)] = 14,
 ) -> DashboardTrends:
     return dashboard_service.get_trends(user_id, days=days)
 

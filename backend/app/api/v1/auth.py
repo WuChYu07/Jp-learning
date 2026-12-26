@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from app.core.rate_limit import login_limiter
+from app.core.rate_limit import global_login_limiter, login_limiter
 from app.core.site_auth import issue_token, verify_password
 
 router = APIRouter()
@@ -28,7 +28,7 @@ def _client_key(request: Request) -> str:
 @router.post("/login", response_model=LoginResponse)
 def login(body: LoginRequest, request: Request) -> LoginResponse:
     key = _client_key(request)
-    wait = login_limiter.retry_after(key)
+    wait = max(login_limiter.retry_after(key), global_login_limiter.retry_after("all"))
     if wait:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -37,6 +37,7 @@ def login(body: LoginRequest, request: Request) -> LoginResponse:
         )
     if not verify_password(body.password):
         login_limiter.record_failure(key)
+        global_login_limiter.record_failure("all")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password")
     login_limiter.reset(key)
     return LoginResponse(token=issue_token())

@@ -166,7 +166,7 @@ def prune_weak_links(
         default=None,
         ge=0.0,
         le=1.0,
-        description="Defaults to EMBEDDING_SIMILARITY_THRESHOLD",
+        description="Defaults to EMBEDDING_RELATED_THRESHOLD",
     ),
 ) -> dict:
     """Remove weak auto-generated same_meaning links (Map maintenance)."""

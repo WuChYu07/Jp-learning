@@ -1,4 +1,4 @@
-"""Ingestion endpoints: file upload, text paste, CSV upload."""
+"""Ingestion endpoints: file upload (CSV, PDF, image) and text paste."""
 
 from typing import Annotated
 
@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_effective_user_id
 from app.models.schemas.common import SourceType
 from app.models.schemas.ingestion import IngestionParseResult, IngestionResponse
+from app.services.csv_import import parse_csv
 from app.services.hash_service import ALLOWED_MIME_TYPES, MAX_UPLOAD_BYTES, sha256_hex
 from app.services.gemini_service import IngestionFocus
 from app.services.ingestion_service import ingestion_service
@@ -15,27 +16,43 @@ from app.services.ingestion_service import ingestion_service
 router = APIRouter()
 
 
-# ── File upload (PDF / Image) ────────────────────────────────────────────────
+# ── File upload (CSV / PDF / Image) ────────────────────────────────────────────────
 
 @router.post("/upload", response_model=IngestionResponse)
-async def upload_study_material(
-    file: Annotated[UploadFile, File(description="PDF or image (JPEG/PNG/WebP)")],
+def upload_study_material(
+    file: Annotated[UploadFile, File(description="CSV, PDF or image (JPEG/PNG/WebP)")],
     user_id: Annotated[str | None, Depends(get_effective_user_id)],
     focus: IngestionFocus = "both",
 ) -> IngestionResponse:
-    if not file.content_type or file.content_type not in ALLOWED_MIME_TYPES:
+    # Browsers disagree on the type of a CSV file, so go by its name.
+    is_csv = (file.filename or "").lower().endswith(".csv")
+    if not is_csv and file.content_type not in ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=f"Unsupported file type. Allowed: {', '.join(ALLOWED_MIME_TYPES)}",
+            detail=f"Unsupported file type. Allowed: text/csv, {', '.join(ALLOWED_MIME_TYPES)}",
         )
 
-    file_bytes = await file.read()
+    file_bytes = file.file.read()
     if not file_bytes:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty file")
     if len(file_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"File exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit",
+        )
+
+    if is_csv:
+        try:
+            parsed = parse_csv(file_bytes)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        return ingestion_service.process_parsed_data(
+            parsed=parsed,
+            content_hash=sha256_hex(file_bytes),
+            user_id=user_id,
+            source_type=SourceType.MANUAL,
+            mime_type="text/csv",
+            file_name=file.filename,
         )
 
     return ingestion_service.process_upload(

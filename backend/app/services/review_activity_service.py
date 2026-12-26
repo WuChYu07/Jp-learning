@@ -9,10 +9,24 @@ from uuid import UUID
 
 from supabase import Client
 
+from app.db.paging import fetch_all
 from app.db.supabase import get_supabase_client
 from app.services.owner_service import ensure_owner_user
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_date(value: object) -> date:
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(UTC).date()
+
+
+def current_streak(stored_streak: int, last_active_at: object, today: date | None = None) -> int:
+    """The stored streak only changes on a review, so after a missed day it is
+    out of date: it still counts today or yesterday, otherwise it is 0."""
+    if not last_active_at:
+        return 0
+    today = today or datetime.now(UTC).date()
+    return stored_streak if (today - _parse_date(last_active_at)).days <= 1 else 0
 
 
 class ReviewActivityService:
@@ -45,21 +59,21 @@ class ReviewActivityService:
         since = datetime.now(UTC) - timedelta(days=days - 1)
         since_start = since.replace(hour=0, minute=0, second=0, microsecond=0)
         try:
-            rows = (
-                self.db.table("review_events")
+            rows = fetch_all(
+                lambda: self.db.table("review_events")
                 .select("reviewed_at")
                 .eq("user_id", user_id)
                 .gte("reviewed_at", since_start.isoformat())
-                .execute()
-            ).data or []
+                .order("reviewed_at")
+                .order("id")
+            )
         except Exception:
             logger.debug("review_events query failed (migration 023 may not be applied yet)")
             rows = []
 
         counts: Counter[date] = Counter()
         for row in rows:
-            reviewed_at = datetime.fromisoformat(str(row["reviewed_at"]).replace("Z", "+00:00"))
-            counts[reviewed_at.date()] += 1
+            counts[_parse_date(row["reviewed_at"])] += 1
 
         today = datetime.now(UTC).date()
         return [

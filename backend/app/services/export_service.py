@@ -7,9 +7,8 @@ from typing import Any
 
 from supabase import Client
 
+from app.db.paging import fetch_all
 from app.db.supabase import get_supabase_client
-
-_PAGE_SIZE = 1000
 
 # Core learning content + irreplaceable user history. Vector embeddings and
 # caches (content_embeddings, content_ingestions, notion_heading_classifications)
@@ -28,6 +27,9 @@ _TABLES = [
     "song_lines",
     "user_song_history",
     "content_links",
+    "semantic_concepts",
+    "review_events",
+    "users",
 ]
 
 
@@ -36,21 +38,7 @@ class ExportService:
         self.db = db or get_supabase_client()
 
     def _fetch_all(self, table: str) -> list[dict[str, Any]]:
-        rows: list[dict[str, Any]] = []
-        offset = 0
-        while True:
-            result = (
-                self.db.table(table)
-                .select("*")
-                .range(offset, offset + _PAGE_SIZE - 1)
-                .execute()
-            )
-            batch = result.data or []
-            rows.extend(batch)
-            if len(batch) < _PAGE_SIZE:
-                break
-            offset += _PAGE_SIZE
-        return rows
+        return fetch_all(lambda: self.db.table(table).select("*").order("id"))
 
     def export_all(self) -> dict[str, Any]:
         return {

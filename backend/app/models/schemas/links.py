@@ -65,6 +65,8 @@ class GraphEdge(BaseModel):
     label_zh: str | None = None
     note_zh: str | None = None
     confidence: float = 1.0
+    # same_meaning below the strict similarity threshold ("possibly related")
+    loose: bool = False
 
 
 class RelationGraphOut(BaseModel):

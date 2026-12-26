@@ -7,16 +7,11 @@ from supabase import Client
 
 from app.db.supabase import get_supabase_client
 from app.models.schemas.common import SourceType
-from app.models.schemas.grammar import GrammarItemInput, GrammarOut
+from app.models.schemas.grammar import GrammarItemInput
 from app.models.schemas.ingestion import IngestionParseResult, IngestionResponse, SyncReport
-from app.models.schemas.vocab import (
-    VocabularyDefinitionOut,
-    VocabularyItemInput,
-    VocabularyOut,
-)
+from app.models.schemas.vocab import VocabularyItemInput
 from app.services import gemini_service
 from app.services.gemini_service import IngestionFocus
-from app.services.grammar_service import grammar_service
 from app.services.hash_service import (
     compute_upload_hash,
     grammar_entry_hash,
@@ -205,7 +200,9 @@ class IngestionService:
     ) -> UUID:
         result = (
             self.db.table("content_ingestions")
-            .insert(
+            # content_hash is unique: a row left behind by an attempt that failed
+            # half way is reused, so the same file can be sent again.
+            .upsert(
                 {
                     "content_hash": content_hash,
                     "source_type": source_type.value,
@@ -213,7 +210,8 @@ class IngestionService:
                     "file_name": file_name,
                     "created_by": user_id,
                     "parsed_payload": {},
-                }
+                },
+                on_conflict="content_hash",
             )
             .execute()
         )
@@ -675,138 +673,6 @@ class IngestionService:
     def _replace_grammar_usages(self, grammar_id: UUID, item: GrammarItemInput) -> None:
         self.db.table("grammar_usages").delete().eq("grammar_id", str(grammar_id)).execute()
         self._insert_grammar_usages(grammar_id, item)
-
-    def _persist_vocabulary(
-        self,
-        item: VocabularyItemInput,
-        ingestion_id: UUID,
-        user_id: str | None,
-        source_type: SourceType,
-    ) -> VocabularyOut:
-        entry_hash = vocab_entry_hash(item.word, item.reading)
-        existing = (
-            self.db.table("vocabularies")
-            .select("id")
-            .eq("content_hash", entry_hash)
-            .maybe_single()
-            .execute()
-        )
-        if existing is not None and existing.data:
-            return self._load_vocabulary_out(UUID(existing.data["id"]))
-
-        vocab_result = (
-            self.db.table("vocabularies")
-            .insert(
-                {
-                    "word": item.word,
-                    "reading": item.reading,
-                    "jlpt_level": item.jlpt_level.value,
-                    "content_hash": entry_hash,
-                    "source_type": source_type.value,
-                    "ingestion_id": str(ingestion_id),
-                    "created_by": user_id,
-                }
-            )
-            .execute()
-        )
-        vocab_id = UUID(vocab_result.data[0]["id"])
-        self._insert_vocabulary_definitions(vocab_id, item)
-        return self._load_vocabulary_out(vocab_id)
-
-    def _insert_vocabulary_definitions(
-        self, vocabulary_id: UUID, item: VocabularyItemInput
-    ) -> None:
-        rows = [
-            {
-                "vocabulary_id": str(vocabulary_id),
-                "sort_order": index,
-                "part_of_speech": definition.part_of_speech.value,
-                "meaning_zh": definition.meaning_zh,
-                "meaning_en": definition.meaning_en,
-                "example_sentences": [
-                    example.model_dump(mode="json") for example in definition.example_sentences
-                ],
-                "notes_zh": definition.notes_zh,
-            }
-            for index, definition in enumerate(item.definitions)
-        ]
-        self.db.table("vocabulary_definitions").insert(rows).execute()
-
-    def _load_vocabulary_out(self, vocabulary_id: UUID) -> VocabularyOut:
-        vocab = (
-            self.db.table("vocabularies")
-            .select("id, word, reading, jlpt_level")
-            .eq("id", str(vocabulary_id))
-            .single()
-            .execute()
-        )
-        definitions = (
-            self.db.table("vocabulary_definitions")
-            .select(
-                "id, sort_order, part_of_speech, meaning_zh, meaning_en, "
-                "example_sentences, notes_zh"
-            )
-            .eq("vocabulary_id", str(vocabulary_id))
-            .order("sort_order")
-            .execute()
-        )
-        return VocabularyOut(
-            id=UUID(vocab.data["id"]),
-            word=vocab.data["word"],
-            reading=vocab.data.get("reading"),
-            jlpt_level=vocab.data["jlpt_level"],
-            definitions=[
-                VocabularyDefinitionOut(
-                    id=UUID(row["id"]),
-                    sort_order=row["sort_order"],
-                    part_of_speech=row["part_of_speech"],
-                    meaning_zh=row["meaning_zh"],
-                    meaning_en=row.get("meaning_en"),
-                    example_sentences=row.get("example_sentences") or [],
-                    notes_zh=row.get("notes_zh"),
-                )
-                for row in definitions.data or []
-            ],
-        )
-
-    def _persist_grammar(
-        self,
-        item: GrammarItemInput,
-        ingestion_id: UUID,
-        user_id: str | None,
-        source_type: SourceType,
-    ) -> GrammarOut:
-        entry_hash = grammar_entry_hash(item.grammar_point)
-        existing = (
-            self.db.table("grammars")
-            .select("id")
-            .eq("content_hash", entry_hash)
-            .maybe_single()
-            .execute()
-        )
-        if existing is not None and existing.data:
-            return self._load_grammar_out(UUID(existing.data["id"]))
-
-        grammar_result = (
-            self.db.table("grammars")
-            .insert(
-                {
-                    "grammar_point": item.grammar_point,
-                    "jlpt_level": item.jlpt_level,
-                    "content_hash": entry_hash,
-                    "source_type": source_type.value,
-                    "ingestion_id": str(ingestion_id),
-                    "created_by": user_id,
-                }
-            )
-            .execute()
-        )
-        grammar_id = UUID(grammar_result.data[0]["id"])
-        self._insert_grammar_usages(grammar_id, item)
-        return self._load_grammar_out(grammar_id)
-
-    def _load_grammar_out(self, grammar_id: UUID) -> GrammarOut:
-        return grammar_service.get_grammar(grammar_id)
 
 
 ingestion_service = IngestionService()

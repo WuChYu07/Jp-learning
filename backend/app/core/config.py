@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str
     # Optional comma-separated backup keys (2–3 total including GEMINI_API_KEY)
     GEMINI_API_KEYS: str = ""
-    GEMINI_MODEL: str = "gemini-2.0-flash"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
     # Native Gemini text-to-speech (separate model family from GEMINI_MODEL).
     GEMINI_TTS_MODEL: str = "gemini-2.5-flash-preview-tts"
@@ -72,7 +72,8 @@ class Settings(BaseSettings):
     AUTH_ENABLED: bool = False
     # Optional override; when empty and AUTH_ENABLED=false, uses SINGLETON_OWNER_ID
     DEV_USER_ID: str = ""
-    # Fixed solo-owner UUID (created by migration 012 / ensure_owner_user)
+    # Fixed solo-owner UUID (created by migration 012 / ensure_owner_user).
+    # Do not change after progress rows exist in production.
     SINGLETON_OWNER_ID: str = "a0000000-0000-4000-8000-000000000001"
 
     # TLS — set false only for local dev if Windows SSL chain fails

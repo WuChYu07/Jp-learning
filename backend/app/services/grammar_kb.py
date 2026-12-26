@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
+
 # pattern_key (normalized) -> (meaning, connection_rule, example_jp, example_zh, jlpt)
 GRAMMAR_KB: dict[str, tuple[str, str, str, str, str]] = {
     "〜からには": (
         "既然…就必須…",
-        "Vた / N + からには + 意志・義務",
+        "普通形 + からには + 意志・義務",
         "行くからには、最後まで頑張ります。",
         "既然要去，就堅持到底。",
         "N2",
@@ -42,8 +44,8 @@ GRAMMAR_KB: dict[str, tuple[str, str, str, str, str]] = {
     "〜わけだ": (
         "難怪…；原來…",
         "V / いAdj + わけだ",
-        "暖かいわけだ。春になったからだ。",
-        "難怪暖和，因為春天到了。",
+        "もう春か。暖かいわけだ。",
+        "已經春天了啊，難怪這麼暖和。",
         "N3",
     ),
     "〜ばかりでなく〜も": (
@@ -76,7 +78,7 @@ GRAMMAR_KB: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "〜ことがある": (
         "有時會…；曾經…",
-        "Vた + ことがある",
+        "Vた + ことがある（經驗）；V辞書形 + ことがある（有時）",
         "日本へ行ったことがあります。",
         "曾經去過日本。",
         "N4",
@@ -90,16 +92,16 @@ GRAMMAR_KB: dict[str, tuple[str, str, str, str, str]] = {
     ),
     "〜なければなりません": (
         "必須…",
-        "Vない + ければなりません",
+        "Vない形（去い）+ ければなりません",
         "約束を守らなければなりません。",
         "必須遵守約定。",
         "N4",
     ),
     "〜なくてもいい": (
         "不必…；不…也可以",
-        "Vない + くてもいい",
+        "Vない形（去い）+ くてもいい",
         "靴を脱がなくてもいいです。",
-        "不脱鞋也可以。",
+        "不脫鞋也可以。",
         "N4",
     ),
     "〜ないでください": (
@@ -129,17 +131,21 @@ GRAMMAR_KB: dict[str, tuple[str, str, str, str, str]] = {
 def normalize_pattern(point: str) -> str:
     point = point.strip()
     if not point.startswith("〜") and not point.startswith("~"):
-        if re_match := __import__("re").search(r"[〜~][^、，/\s]+", point):
-            return re_match.group(0)
+        if match := re.search(r"[〜~][^、，/\s]+", point):
+            return match.group(0)
     return point.split("/")[0].split("、")[0].strip()
+
+
+# What may follow a known pattern without making it a different one:
+# 〜に違いないです is 〜に違いない, but 〜ようになる is not 〜ように.
+_POLITE_ENDING = re.compile(r"(です|でした|だ|に)?[。．]?")
 
 
 def lookup_grammar(pattern: str) -> tuple[str, str, str, str, str] | None:
     key = normalize_pattern(pattern)
     if key in GRAMMAR_KB:
         return GRAMMAR_KB[key]
-    # Longer keys first to avoid partial false positives (e.g. として vs は別として)
-    for kb_key in sorted(GRAMMAR_KB, key=len, reverse=True):
-        if key == kb_key or key.startswith(kb_key):
-            return GRAMMAR_KB[kb_key]
+    for kb_key, entry in GRAMMAR_KB.items():
+        if key.startswith(kb_key) and _POLITE_ENDING.fullmatch(key[len(kb_key):]):
+            return entry
     return None

@@ -6,32 +6,36 @@ import logging
 
 from supabase import Client
 
+from app.core.config import settings
 from app.db.supabase import get_supabase_client
-
-# Fixed UUID — do not change after progress rows exist in production.
-SINGLETON_OWNER_ID = "a0000000-0000-4000-8000-000000000001"
 
 logger = logging.getLogger(__name__)
 
 
+def owner_id() -> str:
+    """DEV_USER_ID when set, otherwise the built-in owner id."""
+    return settings.DEV_USER_ID.strip() or settings.SINGLETON_OWNER_ID
+
+
 def ensure_owner_user(db: Client | None = None) -> str:
-    """Ensure the singleton owner row exists in public.users. Returns owner id."""
+    """Ensure the owner row exists in public.users. Returns owner id."""
+    user_id = owner_id()
     client = db or get_supabase_client()
     existing = (
         client.table("users")
         .select("id")
-        .eq("id", SINGLETON_OWNER_ID)
+        .eq("id", user_id)
         .maybe_single()
         .execute()
     )
     if existing is not None and existing.data:
-        return SINGLETON_OWNER_ID
+        return user_id
 
     try:
         client.table("users").insert(
             {
-                "id": SINGLETON_OWNER_ID,
-                "username": "owner",
+                "id": user_id,
+                "username": "owner" if user_id == settings.SINGLETON_OWNER_ID else user_id,
                 "display_name": "Komorebi Owner",
             }
         ).execute()
@@ -40,4 +44,4 @@ def ensure_owner_user(db: Client | None = None) -> str:
         # score writes will surface a clearer DB error.
         logger.warning("Could not ensure singleton owner user: %s", exc)
 
-    return SINGLETON_OWNER_ID
+    return user_id

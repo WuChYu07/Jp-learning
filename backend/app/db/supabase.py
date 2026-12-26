@@ -16,12 +16,3 @@ def get_supabase_client() -> Client:
         settings.SUPABASE_SERVICE_ROLE_KEY,
         options=options,
     )
-
-
-def get_supabase_client_for_user(access_token: str) -> Client:
-    """Anon client scoped to a user's JWT (respects RLS)."""
-    httpx_client = create_sync_client()
-    options = ClientOptions(httpx_client=httpx_client)
-    client = create_client(settings.SUPABASE_URL, settings.SUPABASE_ANON_KEY, options=options)
-    client.postgrest.auth(access_token)
-    return client

@@ -8,6 +8,7 @@ import time
 from collections import defaultdict, deque
 
 MAX_FAILURES = 5
+MAX_TOTAL_FAILURES = 50
 WINDOW_SECONDS = 15 * 60
 
 
@@ -43,3 +44,6 @@ class LoginRateLimiter:
 
 
 login_limiter = LoginRateLimiter()
+# The client address comes from X-Forwarded-For, which the sender can fake, so
+# failures are also counted for everyone together.
+global_login_limiter = LoginRateLimiter(max_failures=MAX_TOTAL_FAILURES)

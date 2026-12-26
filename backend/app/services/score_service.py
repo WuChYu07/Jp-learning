@@ -9,6 +9,8 @@ from uuid import UUID
 
 from supabase import Client
 
+from app.core.config import settings
+from app.db.paging import fetch_all
 from app.db.supabase import get_supabase_client
 from app.services.owner_service import ensure_owner_user
 
@@ -84,21 +86,21 @@ class ScoreService:
         return float(row.data.get("review_score") or 0)
 
     def score_map_for_user(self, user_id: str) -> dict[str, float]:
-        rows = (
-            self.db.table("user_vocab_progress")
+        rows = fetch_all(
+            lambda: self.db.table("user_vocab_progress")
             .select("vocabulary_id, review_score")
             .eq("user_id", user_id)
-            .execute()
-        ).data or []
+            .order("vocabulary_id")
+        )
         return {r["vocabulary_id"]: float(r.get("review_score") or 0) for r in rows}
 
     def grammar_score_map_for_user(self, user_id: str) -> dict[str, float]:
-        rows = (
-            self.db.table("user_grammar_progress")
+        rows = fetch_all(
+            lambda: self.db.table("user_grammar_progress")
             .select("grammar_id, review_score")
             .eq("user_id", user_id)
-            .execute()
-        ).data or []
+            .order("grammar_id")
+        )
         return {r["grammar_id"]: float(r.get("review_score") or 0) for r in rows}
 
     def apply_grammar_rating(
@@ -171,7 +173,7 @@ class ScoreService:
                     "review_score": new_score,
                     "proficiency_score": new_score,
                     "times_reviewed": 1 if bump_times_reviewed else 0,
-                    "easiness_factor": 2.5,
+                    "easiness_factor": settings.SRS_DEFAULT_EASINESS_FACTOR,
                     "repetitions": 0,
                     "interval_days": 1,
                     "next_review_date": datetime.now(UTC).isoformat(),
@@ -342,7 +344,7 @@ class ScoreService:
                 "vocabulary_id": str(vocabulary_id),
                 "review_score": new_score,
                 "times_reviewed": 1 if bump_times_reviewed else 0,
-                "easiness_factor": 2.5,
+                "easiness_factor": settings.SRS_DEFAULT_EASINESS_FACTOR,
                 "repetitions": 0,
                 "interval_days": 1,
                 "next_review_date": datetime.now(UTC).isoformat(),

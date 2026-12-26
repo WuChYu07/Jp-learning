@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -18,11 +18,20 @@ from app.models.schemas.grammar import (
     GrammarUsageWrite,
     GrammarWriteInput,
 )
+from app.models.schemas.links import LinkEntityType
 from app.services.grammar_enrichment_utils import needs_image_enrichment
 from app.services.hash_service import grammar_entry_hash
+from app.services.link_service import link_service
+from app.services.review_queue import (
+    ReviewPools,
+    build_mixed_review_queue,
+    daily_seed,
+    load_review_pools,
+    pool_sizes,
+)
 from app.services.score_service import score_service
 from app.services.srs_service import apply_review, default_srs_state, rating_to_quality
-from app.services.text_sanitize import clean_text
+from app.services.text_sanitize import clean_text, like_pattern
 
 
 @dataclass
@@ -34,16 +43,17 @@ class GrammarReviewBatch:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _usage_rows_from_write(grammar_id: UUID, usages: list[GrammarUsageWrite]) -> list[dict]:
     rows: list[dict] = []
     for index, usage in enumerate(usages):
         meaning_zh = clean_text(usage.meaning_zh)
-        meaning_blocks = (
-            [{"text": meaning_zh, "variant": "default"}] if meaning_zh else []
-        )
+        # Keep the coloured blocks the client sent back; otherwise make one from the text.
+        meaning_blocks = [block.model_dump(mode="json") for block in usage.meaning_blocks]
+        if not meaning_blocks and meaning_zh:
+            meaning_blocks = [{"text": meaning_zh, "variant": "default"}]
         rows.append(
             {
                 "grammar_id": str(grammar_id),
@@ -51,13 +61,11 @@ def _usage_rows_from_write(grammar_id: UUID, usages: list[GrammarUsageWrite]) ->
                 "semantic_concept": clean_text(usage.semantic_concept) or "（未命名用法）",
                 "connection_rule": clean_text(usage.connection_rule) or "",
                 "meaning_zh": meaning_zh,
-                "meaning_en": None,
+                "meaning_en": clean_text(usage.meaning_en),
                 "meaning_blocks": meaning_blocks,
                 "example_sentences": [
                     {
-                        "japanese": ex.japanese,
-                        "reading": ex.reading,
-                        "chinese": ex.chinese,
+                        **ex.model_dump(mode="json"),
                         "highlights": [h for h in (ex.highlights or []) if (h or "").strip()],
                     }
                     for ex in usage.example_sentences
@@ -91,8 +99,7 @@ class GrammarService:
             query = query.ilike("jlpt_level", f"%{jlpt.value}%")
         needle = (q or "").strip()
         if needle:
-            safe = needle.replace(",", " ").replace("%", "")
-            query = query.ilike("grammar_point", f"%{safe}%")
+            query = query.ilike("grammar_point", like_pattern(needle))
         result = query.order("grammar_point").range(offset, offset + limit - 1).execute()
         rows = result.data or []
         if not rows:
@@ -154,7 +161,8 @@ class GrammarService:
             .neq("sync_status", "archived")
         )
         if jlpt:
-            query = query.eq("jlpt_level", jlpt.value)
+            # ilike, not eq: a grammar point can carry a combined level such as "N3/N2"
+            query = query.ilike("jlpt_level", f"%{jlpt.value}%")
         rows = (query.execute()).data or []
         ids = [r["id"] for r in rows]
         if not ids:
@@ -243,12 +251,27 @@ class GrammarService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grammar not found")
 
         point = clean_text(payload.grammar_point) or payload.grammar_point.strip()
+        entry_hash = grammar_entry_hash(point)
+        conflict = (
+            self.db.table("grammars")
+            .select("id")
+            .eq("content_hash", entry_hash)
+            .neq("id", str(grammar_id))
+            .maybe_single()
+            .execute()
+        )
+        if conflict is not None and conflict.data:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="已有相同標題的文法。",
+            )
+
         now = _now_iso()
         self.db.table("grammars").update(
             {
                 "grammar_point": point,
                 "jlpt_level": payload.jlpt_level,
-                "content_hash": grammar_entry_hash(point),
+                "content_hash": entry_hash,
                 "manual_edited_at": now,
                 "sync_status": "synced",
             }
@@ -274,24 +297,17 @@ class GrammarService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="此文法尚無用法，請先手動新增用法後再加入例句。",
             )
-        usages = [
-            GrammarUsageWrite(
-                semantic_concept=u.semantic_concept,
-                connection_rule=u.connection_rule,
-                meaning_zh=u.meaning_zh,
-                example_sentences=list(u.example_sentences),
-            )
-            for u in current.usages
-        ]
-        usages[0].example_sentences.append(
-            ExampleSentence(japanese=japanese, chinese=chinese)
-        )
-        payload = GrammarWriteInput(
-            grammar_point=current.grammar_point,
-            jlpt_level=current.jlpt_level,
-            usages=usages,
-        )
-        return self.update_grammar(grammar_id, payload)
+        # Change only this usage's examples; a full rewrite would also touch the
+        # other usages.
+        primary = current.usages[0]
+        examples = [*primary.example_sentences, ExampleSentence(japanese=japanese, chinese=chinese)]
+        self.db.table("grammar_usages").update(
+            {"example_sentences": [ex.model_dump(mode="json") for ex in examples]}
+        ).eq("id", str(primary.id)).execute()
+        self.db.table("grammars").update({"manual_edited_at": _now_iso()}).eq(
+            "id", str(grammar_id)
+        ).execute()
+        return self._load_grammar_out(grammar_id)
 
     def archive_grammar(self, grammar_id: UUID) -> None:
         existing = (
@@ -314,6 +330,7 @@ class GrammarService:
                 "content_hash": f"archived:{grammar_id}:{old_hash}",
             }
         ).eq("id", str(grammar_id)).execute()
+        link_service.remove_entity(LinkEntityType.GRAMMAR, grammar_id)
 
     def get_due_reviews(
         self,
@@ -355,68 +372,14 @@ class GrammarService:
     def _due_reviews_authenticated(
         self, user_id: str, limit: int, offset: int
     ) -> GrammarReviewBatch:
-        from app.services.review_queue import build_mixed_review_queue, daily_seed
-
-        now = datetime.now(UTC)
-        now_iso = now.isoformat()
-        cooldown_since_iso = (now - timedelta(hours=24)).isoformat()
-        total_grammar = (
-            self.db.table("grammars")
-            .select("id", count="exact")
-            .neq("sync_status", "archived")
-            .limit(1)
-            .execute()
-        ).count or 0
-
-        due_rows = (
-            self.db.table("user_grammar_progress")
-            .select("grammar_id, next_review_date")
-            .eq("user_id", user_id)
-            .lte("next_review_date", now_iso)
-            .order("next_review_date")
-            .execute()
-        ).data or []
-        due_ids = [r["grammar_id"] for r in due_rows]
-        due_overdue_hours = {
-            r["grammar_id"]: (
-                now - datetime.fromisoformat(str(r["next_review_date"]).replace("Z", "+00:00"))
-            ).total_seconds()
-            / 3600
-            for r in due_rows
-        }
-
-        all_progress = (
-            self.db.table("user_grammar_progress")
-            .select("grammar_id, review_score, updated_at")
-            .eq("user_id", user_id)
-            .execute()
-        ).data or []
-        seen_ids = {r["grammar_id"] for r in all_progress}
-        score_map = {
-            r["grammar_id"]: float(r.get("review_score") or 0) for r in all_progress
-        }
-        cooldown_ids = {
-            r["grammar_id"]
-            for r in all_progress
-            if (r.get("updated_at") or "") >= cooldown_since_iso
-        }
-
-        unseen_rows = (
-            self.db.table("grammars")
-            .select("id")
-            .neq("sync_status", "archived")
-            .order("created_at")
-            .execute()
-        ).data or []
-        new_ids = [r["id"] for r in unseen_rows if r["id"] not in seen_ids]
-
+        pools = self._load_pools(user_id)
         combined = build_mixed_review_queue(
-            due_ids=due_ids,
-            new_ids=new_ids,
-            score_by_id=score_map,
+            due_ids=pools.due_ids,
+            new_ids=pools.new_ids,
+            score_by_id=pools.score_by_id,
             seed=daily_seed(user_id, "grammar"),
-            cooldown_ids=cooldown_ids,
-            due_overdue_hours=due_overdue_hours,
+            cooldown_ids=pools.cooldown_ids,
+            due_overdue_hours=pools.due_overdue_hours,
         )
         total_available = len(combined)
         page = combined[offset : offset + limit]
@@ -426,50 +389,24 @@ class GrammarService:
             items=items,
             has_more=next_offset < total_available,
             next_offset=next_offset,
-            total=total_grammar,
+            total=pools.active_total,
+        )
+
+    def _load_pools(self, user_id: str) -> ReviewPools:
+        return load_review_pools(
+            self.db,
+            user_id,
+            content_table="grammars",
+            progress_table="user_grammar_progress",
+            id_column="grammar_id",
         )
 
     def get_review_pool_counts(self, user_id: str) -> dict[str, int]:
         """Sizes of the due / new / low-score-early pools, as used by _due_reviews_authenticated."""
-        from app.services.review_queue import pool_sizes
-
-        now_iso = datetime.now(UTC).isoformat()
-        cooldown_since_iso = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
-
-        due_rows = (
-            self.db.table("user_grammar_progress")
-            .select("grammar_id")
-            .eq("user_id", user_id)
-            .lte("next_review_date", now_iso)
-            .execute()
-        ).data or []
-        due_ids = [r["grammar_id"] for r in due_rows]
-
-        all_progress = (
-            self.db.table("user_grammar_progress")
-            .select("grammar_id, review_score, updated_at")
-            .eq("user_id", user_id)
-            .execute()
-        ).data or []
-        seen_ids = {r["grammar_id"] for r in all_progress}
-        score_map = {
-            r["grammar_id"]: float(r.get("review_score") or 0) for r in all_progress
-        }
-        cooldown_ids = {
-            r["grammar_id"]
-            for r in all_progress
-            if (r.get("updated_at") or "") >= cooldown_since_iso
-        }
-
-        unseen_rows = (
-            self.db.table("grammars")
-            .select("id")
-            .neq("sync_status", "archived")
-            .execute()
-        ).data or []
-        new_ids = [r["id"] for r in unseen_rows if r["id"] not in seen_ids]
-
-        return pool_sizes(due_ids, new_ids, score_map, cooldown_ids)
+        pools = self._load_pools(user_id)
+        return pool_sizes(
+            pools.due_ids, pools.new_ids, pools.score_by_id, pools.cooldown_ids
+        )
 
     def submit_review(self, user_id: str | None, grammar_id: UUID, rating: str) -> dict:
         self.get_grammar(grammar_id)

@@ -512,10 +512,15 @@ def _normalize_grammar_title(text: str) -> str:
     return cleaned
 
 
+# Bullet or list number ("1. ", "2、") in front of an example. A number that is
+# part of the sentence ("10時に…") has no list mark after it and stays.
+_LIST_MARKER = re.compile(r"^\s*[•◦・]?\s*(?:\d+[.．、)）]\s*)?")
+
+
 def _extract_examples(lines: list[str]) -> list[ExampleSentence]:
     examples: list[ExampleSentence] = []
     for line in lines:
-        cleaned = line.lstrip("• ").lstrip("◦ ").lstrip("1. ").strip()
+        cleaned = _LIST_MARKER.sub("", line).strip()
         if not cleaned:
             continue
         if cleaned.startswith("例：") or cleaned.startswith("例:"):

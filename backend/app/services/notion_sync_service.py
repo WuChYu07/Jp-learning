@@ -115,8 +115,7 @@ class NotionSyncService:
                     if page_focus in {"vocabulary", "both"}:
                         vocab_page_ids.append(resolved_page_id)
                     blocks = client.fetch_all_blocks(resolved_page_id)
-                    if upload_images:
-                        self._persist_images(client, blocks)
+                    self._persist_images(client, blocks, upload=upload_images)
 
                     category_block_ids: set[str] = set()
                     if page_focus in {"grammar", "both"}:
@@ -468,7 +467,12 @@ class NotionSyncService:
                 exc_info=True,
             )
 
-    def _persist_images(self, client: NotionClient, blocks) -> None:
+    def _persist_images(self, client: NotionClient, blocks, *, upload: bool = True) -> None:
+        """Swap Notion's expiring image URLs for the stored copies.
+
+        The stored URL is part of an entry's content hash, so known images are
+        swapped even when upload=False; otherwise every entry with an image
+        would look updated."""
         candidates = [
             block
             for block in blocks
@@ -503,6 +507,8 @@ class NotionSyncService:
             cached_url = cached_by_block.get(block.id)
             if cached_url:
                 block.image_url = cached_url
+                continue
+            if not upload:
                 continue
             try:
                 fresh_url = client.refresh_image_url(block.id) or block.image_url

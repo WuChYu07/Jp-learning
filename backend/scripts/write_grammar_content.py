@@ -1,6 +1,6 @@
-"""Reusable writer: persist Claude's manually-authored grammar content
-(read directly from Notion images) without any AI call. Mirrors the shape
-grammar_enrichment_service._persist_enrichment writes, minus the Gemini call.
+"""Write hand-prepared grammar content (read from the Notion images) for one
+grammar entry, without calling Gemini. Writes the same shape as
+grammar_enrichment_service._persist_enrichment.
 """
 
 from __future__ import annotations

@@ -41,7 +41,7 @@ def normalize_page_id(page_id: str) -> str:
             f"Invalid Notion page ID: {page_id!r}. "
             "Expected 32 hex characters (from your Notion page URL)."
         )
-    if cleaned == "x" * 32 or cleaned.count("x") >= 28:
+    if cleaned.count("x") >= 28:
         raise ValueError(
             "NOTION_PAGE_ID is still a placeholder (xxxxxxxx...). "
             "Copy the real ID from your Notion page URL — see backend/.env.example."
@@ -50,11 +50,6 @@ def normalize_page_id(page_id: str) -> str:
         raise ValueError(
             f"Invalid Notion page ID: {page_id!r}. "
             "Page ID must contain only hex digits (0-9, a-f)."
-        )
-    if cleaned == "x" * 32 or cleaned.count("x") >= 28:
-        raise ValueError(
-            "NOTION_PAGE_ID is still a placeholder (xxxxxxxx...). "
-            "Copy the real ID from your Notion page URL — see backend/.env.example."
         )
     return f"{cleaned[:8]}-{cleaned[8:12]}-{cleaned[12:16]}-{cleaned[16:20]}-{cleaned[20:]}"
 

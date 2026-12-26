@@ -1,8 +1,8 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.api.deps import get_effective_user_id
 from app.models.schemas.common import JlptLevel
@@ -32,7 +32,7 @@ class ReviewBatchResponse(BaseModel):
 
 class ReviewSubmitRequest(BaseModel):
     vocabulary_id: UUID
-    rating: str = Field(description="again | hard | good | easy")
+    rating: Literal["again", "hard", "good", "easy"]
 
 
 class AddExampleFromPracticeRequest(BaseModel):
@@ -43,7 +43,7 @@ class AddExampleFromPracticeRequest(BaseModel):
 @router.get("", response_model=VocabListResponse)
 def list_vocabulary(
     jlpt: JlptLevel | None = None,
-    q: str | None = Query(default=None, description="Search word / reading"),
+    q: str | None = Query(default=None, description="Search word / reading / Chinese meaning"),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> VocabListResponse:

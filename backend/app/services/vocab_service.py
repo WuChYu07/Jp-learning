@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -11,6 +11,7 @@ from supabase import Client
 
 from app.db.supabase import get_supabase_client
 from app.models.schemas.common import ExampleSentence, JlptLevel
+from app.models.schemas.links import LinkEntityType
 from app.models.schemas.vocab import (
     ReviewScoreOut,
     VocabularyDefinitionOut,
@@ -19,9 +20,20 @@ from app.models.schemas.vocab import (
     VocabularyWriteInput,
 )
 from app.services.hash_service import vocab_entry_hash
+from app.services.link_service import link_service
+from app.services.review_queue import (
+    ReviewPools,
+    build_mixed_review_queue,
+    daily_seed,
+    load_review_pools,
+    pool_sizes,
+)
 from app.services.score_service import score_service
 from app.services.srs_service import apply_review, default_srs_state, rating_to_quality
-from app.services.text_sanitize import clean_text
+from app.services.text_sanitize import clean_text, like_pattern
+
+# Keeps the search URL short: at most this many extra ids from meaning matches.
+_MAX_MEANING_MATCHES = 100
 
 
 @dataclass
@@ -52,9 +64,20 @@ class VocabService:
             query = query.eq("jlpt_level", jlpt.value)
         needle = (q or "").strip()
         if needle:
-            # PostgREST or-filter: word OR reading contains needle
-            safe = needle.replace(",", " ").replace("%", "")
-            query = query.or_(f"word.ilike.%{safe}%,reading.ilike.%{safe}%")
+            pattern = like_pattern(needle)
+            # Match word, reading, or the Chinese meaning (kept in another table).
+            meaning_rows = (
+                self.db.table("vocabulary_definitions")
+                .select("vocabulary_id")
+                .ilike("meaning_zh", pattern)
+                .limit(_MAX_MEANING_MATCHES)
+                .execute()
+            ).data or []
+            filters = [f'word.ilike."{pattern}"', f'reading.ilike."{pattern}"']
+            meaning_ids = sorted({row["vocabulary_id"] for row in meaning_rows})
+            if meaning_ids:
+                filters.append(f"id.in.({','.join(meaning_ids)})")
+            query = query.or_(",".join(filters))
         result = query.order("word").range(offset, offset + limit - 1).execute()
         rows = result.data or []
         if not rows:
@@ -84,16 +107,6 @@ class VocabService:
             )
             for row in rows
         ]
-        # Extra client-side pass: also match meaning_zh when searching
-        if needle:
-            lower = needle.lower()
-            items = [
-                item
-                for item in items
-                if lower in item.word.lower()
-                or lower in (item.reading or "").lower()
-                or lower in (item.meaning_zh or "").lower()
-            ]
         return items, result.count or len(items)
 
     def get_vocab(
@@ -132,6 +145,7 @@ class VocabService:
                 "content_hash": f"archived:{vocabulary_id}:{old_hash}",
             }
         ).eq("id", str(vocabulary_id)).execute()
+        link_service.remove_entity(LinkEntityType.VOCABULARY, vocabulary_id)
 
     def record_view(self, user_id: str | None, vocabulary_id: UUID) -> ReviewScoreOut:
         self.get_vocab(vocabulary_id)
@@ -222,11 +236,10 @@ class VocabService:
 
         examples = [
             {
+                **ex.model_dump(mode="json"),
                 "japanese": clean_text(ex.japanese) or "",
                 "reading": clean_text(ex.reading),
                 "chinese": clean_text(ex.chinese),
-                "english": None,
-                "highlight": ex.highlight,
             }
             for ex in payload.example_sentences
             if (ex.japanese or "").strip()
@@ -269,18 +282,7 @@ class VocabService:
         primary = current.definitions[0]
         examples = [*primary.example_sentences, ExampleSentence(japanese=japanese, chinese=chinese)]
         self.db.table("vocabulary_definitions").update(
-            {
-                "example_sentences": [
-                    {
-                        "japanese": ex.japanese,
-                        "reading": ex.reading,
-                        "chinese": ex.chinese,
-                        "english": ex.english,
-                        "highlight": ex.highlight,
-                    }
-                    for ex in examples
-                ]
-            }
+            {"example_sentences": [ex.model_dump(mode="json") for ex in examples]}
         ).eq("id", str(primary.id)).execute()
         return self._load_vocab_out(vocabulary_id)
 
@@ -336,69 +338,14 @@ class VocabService:
           - low-score early reviews (not yet due, outside the cooldown window)
         Each block prefers ~4 due / 4 new / 2 low-score.
         """
-        from app.services.review_queue import build_mixed_review_queue, daily_seed
-
-        now = datetime.now(UTC)
-        now_iso = now.isoformat()
-        cooldown_since_iso = (now - timedelta(hours=24)).isoformat()
-
-        total_vocab = (
-            self.db.table("vocabularies")
-            .select("id", count="exact")
-            .neq("sync_status", "archived")
-            .limit(1)
-            .execute()
-        ).count or 0
-
-        due_rows = (
-            self.db.table("user_vocab_progress")
-            .select("vocabulary_id, next_review_date")
-            .eq("user_id", user_id)
-            .lte("next_review_date", now_iso)
-            .order("next_review_date")
-            .execute()
-        ).data or []
-        due_ids = [r["vocabulary_id"] for r in due_rows]
-        due_overdue_hours = {
-            r["vocabulary_id"]: (
-                now - datetime.fromisoformat(str(r["next_review_date"]).replace("Z", "+00:00"))
-            ).total_seconds()
-            / 3600
-            for r in due_rows
-        }
-
-        all_progress = (
-            self.db.table("user_vocab_progress")
-            .select("vocabulary_id, review_score, updated_at")
-            .eq("user_id", user_id)
-            .execute()
-        ).data or []
-        seen_ids = {r["vocabulary_id"] for r in all_progress}
-        score_map = {
-            r["vocabulary_id"]: float(r.get("review_score") or 0) for r in all_progress
-        }
-        cooldown_ids = {
-            r["vocabulary_id"]
-            for r in all_progress
-            if (r.get("updated_at") or "") >= cooldown_since_iso
-        }
-
-        unseen_rows = (
-            self.db.table("vocabularies")
-            .select("id")
-            .neq("sync_status", "archived")
-            .order("created_at")
-            .execute()
-        ).data or []
-        new_ids = [r["id"] for r in unseen_rows if r["id"] not in seen_ids]
-
+        pools = self._load_pools(user_id)
         combined = build_mixed_review_queue(
-            due_ids=due_ids,
-            new_ids=new_ids,
-            score_by_id=score_map,
+            due_ids=pools.due_ids,
+            new_ids=pools.new_ids,
+            score_by_id=pools.score_by_id,
             seed=daily_seed(user_id, "vocab"),
-            cooldown_ids=cooldown_ids,
-            due_overdue_hours=due_overdue_hours,
+            cooldown_ids=pools.cooldown_ids,
+            due_overdue_hours=pools.due_overdue_hours,
         )
         total_available = len(combined)
         page = combined[offset : offset + limit]
@@ -409,54 +356,29 @@ class VocabService:
             items=items,
             has_more=next_offset < total_available,
             next_offset=next_offset,
-            total=total_vocab,
+            total=pools.active_total,
+        )
+
+    def _load_pools(self, user_id: str) -> ReviewPools:
+        return load_review_pools(
+            self.db,
+            user_id,
+            content_table="vocabularies",
+            progress_table="user_vocab_progress",
+            id_column="vocabulary_id",
         )
 
     def get_review_pool_counts(self, user_id: str) -> dict[str, int]:
         """Sizes of the due / new / low-score-early pools, as used by _due_reviews_authenticated."""
-        from app.services.review_queue import pool_sizes
-
-        now_iso = datetime.now(UTC).isoformat()
-        cooldown_since_iso = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
-
-        due_rows = (
-            self.db.table("user_vocab_progress")
-            .select("vocabulary_id")
-            .eq("user_id", user_id)
-            .lte("next_review_date", now_iso)
-            .execute()
-        ).data or []
-        due_ids = [r["vocabulary_id"] for r in due_rows]
-
-        all_progress = (
-            self.db.table("user_vocab_progress")
-            .select("vocabulary_id, review_score, updated_at")
-            .eq("user_id", user_id)
-            .execute()
-        ).data or []
-        seen_ids = {r["vocabulary_id"] for r in all_progress}
-        score_map = {
-            r["vocabulary_id"]: float(r.get("review_score") or 0) for r in all_progress
-        }
-        cooldown_ids = {
-            r["vocabulary_id"]
-            for r in all_progress
-            if (r.get("updated_at") or "") >= cooldown_since_iso
-        }
-
-        unseen_rows = (
-            self.db.table("vocabularies")
-            .select("id")
-            .neq("sync_status", "archived")
-            .execute()
-        ).data or []
-        new_ids = [r["id"] for r in unseen_rows if r["id"] not in seen_ids]
-
-        return pool_sizes(due_ids, new_ids, score_map, cooldown_ids)
+        pools = self._load_pools(user_id)
+        return pool_sizes(
+            pools.due_ids, pools.new_ids, pools.score_by_id, pools.cooldown_ids
+        )
 
     # ── Submit review ───────────────────────────────────────────────────────
 
     def submit_review(self, user_id: str | None, vocabulary_id: UUID, rating: str) -> dict:
+        self.get_vocab(vocabulary_id)  # 404 for a deleted word
         quality = rating_to_quality(rating)
         state = default_srs_state()
         update = apply_review(state, quality)

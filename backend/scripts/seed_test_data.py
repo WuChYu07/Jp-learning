@@ -140,12 +140,12 @@ TEST_GRAMMAR: list[GrammarItemInput] = [
         usages=[
             GrammarUsageBase(
                 semantic_concept="不必…；不…也可以",
-                connection_rule="Vない + くてもいい",
+                connection_rule="Vない形（去い）+ くてもいい",
                 meaning_zh="表示沒有必要做某事",
                 example_sentences=[
                     ExampleSentence(
                         japanese="靴を脱がなくてもいいです。",
-                        chinese="不脱鞋也可以。",
+                        chinese="不脫鞋也可以。",
                     )
                 ],
             )
@@ -227,7 +227,7 @@ def main() -> None:
         import subprocess
 
         subprocess.run(
-            [sys.executable, str(BACKEND_ROOT / "scripts" / "db_cleanup.py")],
+            [sys.executable, str(BACKEND_ROOT / "scripts" / "db_cleanup.py"), "--yes"],
             check=True,
         )
 

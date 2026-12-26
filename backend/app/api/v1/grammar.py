@@ -1,8 +1,8 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.api.deps import get_effective_user_id
 from app.models.schemas.common import JlptLevel
@@ -33,7 +33,7 @@ class GrammarReviewBatchResponse(BaseModel):
 
 class GrammarReviewSubmitRequest(BaseModel):
     grammar_id: UUID
-    rating: str = Field(description="again | hard | good | easy")
+    rating: Literal["again", "hard", "good", "easy"]
 
 
 class AddExampleFromPracticeRequest(BaseModel):

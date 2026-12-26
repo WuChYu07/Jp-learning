@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.deps import require_site_auth
 from app.api.v1.auth import router as auth_router
+from app.api.v1.notion import scheduled_router as notion_scheduled_router
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.services.owner_service import ensure_owner_user
@@ -28,9 +29,14 @@ def create_app() -> FastAPI:
     # that satisfies that gate in the first place.
     app.include_router(auth_router, prefix=f"{settings.API_V1_PREFIX}/auth", tags=["auth"])
 
-    # Router-level dependency: covers every route under api_router uniformly,
-    # including ones that don't declare any user-identity dependency of their
-    # own (see docs/private/PROJECT_DEEP_DIVE.md for why that mattered).
+    # Also outside the gate: the cron job checks its own shared token.
+    app.include_router(
+        notion_scheduled_router, prefix=f"{settings.API_V1_PREFIX}/notion", tags=["notion"]
+    )
+
+    # Router-level dependency: covers every route under api_router uniformly.
+    # Many routes don't declare any user-identity dependency of their own, so a
+    # check added per route would be easy to forget.
     app.include_router(
         api_router,
         prefix=settings.API_V1_PREFIX,

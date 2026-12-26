@@ -20,7 +20,11 @@ services:
       - key: AUTH_ENABLED
         value: "false"
       # Set the rest in the Dashboard (do not commit secrets):
-      # CORS_ORIGINS, SUPABASE_*, GEMINI_*, NOTION_*, DEV_USER_ID
+      # login: ADMIN_PASSWORD_HASH and SITE_AUTH_SECRET are required, NOTION_* is optional.
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: SITE_AUTH_SECRET
+        sync: false
       - key: CORS_ORIGINS
         sync: false
       - key: SUPABASE_URL
@@ -32,4 +36,12 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
+        sync: false
+      - key: NOTION_TOKEN
+        sync: false
+      - key: NOTION_VOCAB_PAGE_ID
+        sync: false
+      - key: NOTION_GRAMMAR_PAGE_ID
+        sync: false
+      - key: SCHEDULED_SYNC_TOKEN
         sync: false

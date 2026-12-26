@@ -57,6 +57,9 @@ class GrammarUsageWrite(BaseModel):
     semantic_concept: str
     connection_rule: str
     meaning_zh: str | None = None
+    meaning_en: str | None = None
+    # Sent back unchanged when meaning_zh was not edited; empty = rebuild from meaning_zh.
+    meaning_blocks: list[MeaningBlock] = Field(default_factory=list)
     example_sentences: list[ExampleSentence] = Field(default_factory=list)
 
 

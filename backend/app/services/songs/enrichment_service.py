@@ -50,7 +50,7 @@ Lines to analyze:
 """
 
 _TRANSLATE_SYSTEM = """You translate Japanese song lyrics into Traditional Chinese (Taiwan).
-Return ONLY valid JSON: {{"lines":[{{"line_no":1,"text_zh":"…"}}]}}
+Return ONLY valid JSON: {"lines":[{"line_no":1,"text_zh":"…"}]}
 Keep line_no aligned. Be natural and lyrical but faithful. Do not add commentary.
 """
 

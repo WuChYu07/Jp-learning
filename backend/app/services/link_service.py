@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from supabase import Client
 
+from app.core.config import settings
 from app.db.supabase import get_supabase_client
 from app.models.schemas.links import (
     ContentLinkCreate,
@@ -20,13 +21,31 @@ from app.models.schemas.links import (
 )
 
 
+def _to_edge(row: dict) -> GraphEdge:
+    relation = LinkRelationType(row["relation_type"])
+    confidence = float(row.get("confidence") or 1.0)
+    return GraphEdge(
+        id=row["id"],
+        source=_node_key(row["source_type"], row["source_id"]),
+        target=_node_key(row["target_type"], row["target_id"]),
+        relation_type=relation,
+        label_zh=row.get("label_zh"),
+        note_zh=row.get("note_zh"),
+        confidence=confidence,
+        loose=(
+            relation == LinkRelationType.SAME_MEANING
+            and confidence < settings.EMBEDDING_SIMILARITY_THRESHOLD
+        ),
+    )
+
+
 def _node_key(entity_type: str | LinkEntityType, entity_id: str | UUID) -> str:
     # str(Enum) on Python 3.11+ may yield "LinkEntityType.GRAMMAR"; always use .value
     et = entity_type.value if isinstance(entity_type, LinkEntityType) else str(entity_type)
     return f"{et}:{entity_id}"
 
 
-def _jlpt_group(jlpt: str | None) -> str | None:
+def jlpt_group(jlpt: str | None) -> str | None:
     if not jlpt:
         return None
     text = str(jlpt).upper()
@@ -109,6 +128,18 @@ class LinkService:
                 status_code=status.HTTP_404_NOT_FOUND, detail="Link not found"
             )
 
+    def remove_entity(self, entity_type: LinkEntityType, entity_id: UUID) -> None:
+        """Forget a deleted grammar/word: its links and embeddings, so it stops
+        showing up in the graph and as a match for other entries."""
+        et, eid = entity_type.value, str(entity_id)
+        for side in ("source", "target"):
+            self.db.table("content_links").delete().eq(f"{side}_type", et).eq(
+                f"{side}_id", eid
+            ).execute()
+        self.db.table("content_embeddings").delete().eq("entity_type", et).eq(
+            "entity_id", eid
+        ).execute()
+
     def get_neighborhood(
         self,
         entity_type: LinkEntityType,
@@ -143,15 +174,7 @@ class LinkService:
 
         nodes = self._resolve_nodes(visited)
         edges = [
-            GraphEdge(
-                id=row["id"],
-                source=_node_key(row["source_type"], row["source_id"]),
-                target=_node_key(row["target_type"], row["target_id"]),
-                relation_type=LinkRelationType(row["relation_type"]),
-                label_zh=row.get("label_zh"),
-                note_zh=row.get("note_zh"),
-                confidence=float(row.get("confidence") or 1.0),
-            )
+            _to_edge(row)
             for row in edge_rows.values()
         ]
         return RelationGraphOut(nodes=nodes, edges=edges, center_id=center_key)
@@ -164,20 +187,16 @@ class LinkService:
         limit: int = 200,
         min_confidence: float | None = None,
     ) -> RelationGraphOut:
-        query = self.db.table("content_links").select("*").limit(limit)
+        query = self.db.table("content_links").select("*")
         if relation_types:
             query = query.in_(
                 "relation_type", [r.value for r in relation_types]
             )
-        result = query.execute()
-        rows = result.data or []
-
         if min_confidence is not None:
-            rows = [
-                row
-                for row in rows
-                if float(row.get("confidence") or 0.0) >= min_confidence
-            ]
+            query = query.gte("confidence", min_confidence)
+        # Strongest links first, so `limit` cuts off the weakest ones.
+        result = query.order("confidence", desc=True).order("id").limit(limit).execute()
+        rows = result.data or []
 
         allowed_types = {t.value for t in (entity_types or list(LinkEntityType))}
         filtered: list[dict] = []
@@ -213,15 +232,7 @@ class LinkService:
             ]
 
         edges = [
-            GraphEdge(
-                id=row["id"],
-                source=_node_key(row["source_type"], row["source_id"]),
-                target=_node_key(row["target_type"], row["target_id"]),
-                relation_type=LinkRelationType(row["relation_type"]),
-                label_zh=row.get("label_zh"),
-                note_zh=row.get("note_zh"),
-                confidence=float(row.get("confidence") or 1.0),
-            )
+            _to_edge(row)
             for row in filtered
         ]
         center = nodes[0].id if nodes else ""
@@ -298,6 +309,7 @@ class LinkService:
         result = (
             self.db.table("vocabularies")
             .select("id, word, reading, jlpt_level")
+            .neq("sync_status", "archived")
             .eq("word", word)
             .limit(1)
             .execute()
@@ -308,6 +320,7 @@ class LinkService:
         result = (
             self.db.table("vocabularies")
             .select("id, word, reading, jlpt_level")
+            .neq("sync_status", "archived")
             .eq("reading", word)
             .limit(1)
             .execute()
@@ -405,7 +418,7 @@ class LinkService:
                         type=LinkEntityType.GRAMMAR,
                         label=row["grammar_point"],
                         jlpt_level=jlpt,
-                        group=_jlpt_group(jlpt),
+                        group=jlpt_group(jlpt),
                     )
                 )
 
@@ -427,7 +440,7 @@ class LinkService:
                         type=LinkEntityType.VOCABULARY,
                         label=label,
                         jlpt_level=jlpt,
-                        group=_jlpt_group(jlpt),
+                        group=jlpt_group(jlpt),
                     )
                 )
 
@@ -446,7 +459,7 @@ class LinkService:
                         type=LinkEntityType.CONCEPT,
                         label=row["title_zh"],
                         jlpt_level=jlpt,
-                        group=_jlpt_group(jlpt) or "concept",
+                        group=jlpt_group(jlpt) or "concept",
                     )
                 )
 

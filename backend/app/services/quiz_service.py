@@ -12,6 +12,8 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from supabase import Client
 
+from app.core.config import settings
+from app.db.paging import fetch_all
 from app.db.supabase import get_supabase_client
 from app.models.schemas.vocab import ExamAttemptCreate, ExamAttemptOut
 from app.services.score_service import score_service
@@ -83,21 +85,33 @@ class QuizService:
     def __init__(self, db: Client | None = None) -> None:
         self.db = db or get_supabase_client()
 
+    def _active_vocab(self) -> list[dict]:
+        return fetch_all(
+            lambda: self.db.table("vocabularies")
+            .select("id, word, reading")
+            .neq("sync_status", "archived")
+            .order("id")
+        )
+
+    def _active_grammar(self) -> list[dict]:
+        return fetch_all(
+            lambda: self.db.table("grammars")
+            .select("id, grammar_point, jlpt_level")
+            .neq("sync_status", "archived")
+            .order("id")
+        )
+
+    def _rows(self, table: str, columns: str) -> list[dict]:
+        """Definitions / usages, first sense first."""
+        return fetch_all(
+            lambda: self.db.table(table).select(columns).order("sort_order").order("id")
+        )
+
     def generate_4choice(
         self, count: int = 10, user_id: str | None = None
     ) -> QuizBatch:
-        all_vocab = (
-            self.db.table("vocabularies")
-            .select("id, word, reading")
-            .execute()
-        ).data or []
-
-        all_defs = (
-            self.db.table("vocabulary_definitions")
-            .select("vocabulary_id, meaning_zh")
-            .order("sort_order")
-            .execute()
-        ).data or []
+        all_vocab = self._active_vocab()
+        all_defs = self._rows("vocabulary_definitions", "vocabulary_id, meaning_zh")
 
         meaning_map: dict[str, str] = {}
         for d in all_defs:
@@ -120,9 +134,9 @@ class QuizService:
 
         questions: list[FourChoiceQuestion] = []
         for i, vocab in enumerate(selected):
-            mode = "reading" if (i % 2 == 0 and vocab.get("reading")) else "meaning"
-            if mode == "reading" and not vocab.get("reading"):
-                mode = "meaning"
+            # Asking the reading of a kana-only word would give the answer away.
+            has_kanji_reading = vocab.get("reading") and vocab["reading"] != vocab["word"]
+            mode = "reading" if (i % 2 == 0 and has_kanji_reading) else "meaning"
 
             q = self._build_question(vocab, mode, eligible, meaning_map)
             questions.append(q)
@@ -132,21 +146,11 @@ class QuizService:
     def generate_grammar_4choice(
         self, count: int = 10, user_id: str | None = None
     ) -> QuizBatch:
-        grammars = (
-            self.db.table("grammars")
-            .select("id, grammar_point, jlpt_level")
-            .neq("sync_status", "archived")
-            .execute()
-        ).data or []
+        grammars = self._active_grammar()
         if not grammars:
             return QuizBatch(questions=[], total_available=0)
 
-        usage_rows = (
-            self.db.table("grammar_usages")
-            .select("grammar_id, semantic_concept, meaning_zh, sort_order")
-            .order("sort_order")
-            .execute()
-        ).data or []
+        usage_rows = self._rows("grammar_usages", "grammar_id, semantic_concept, meaning_zh")
         meaning_map: dict[str, str] = {}
         for u in usage_rows:
             gid = u["grammar_id"]
@@ -239,12 +243,15 @@ class QuizService:
     def generate_translation_prompts(
         self, count: int = 5, user_id: str | None = None
     ) -> TranslationBatch:
-        all_defs = (
-            self.db.table("vocabulary_definitions")
-            .select("vocabulary_id, meaning_zh, meaning_en, example_sentences")
-            .order("sort_order")
-            .execute()
-        ).data or []
+        vocab_map = {v["id"]: v for v in self._active_vocab()}
+        all_defs = [
+            d
+            for d in self._rows(
+                "vocabulary_definitions",
+                "vocabulary_id, meaning_zh, meaning_en, example_sentences",
+            )
+            if d["vocabulary_id"] in vocab_map
+        ]
 
         candidates: list[dict] = []
         for d in all_defs:
@@ -267,15 +274,6 @@ class QuizService:
                         "english": d.get("meaning_en"),
                         "meaning_zh": d["meaning_zh"],
                     })
-
-        vocab_map: dict[str, dict] = {}
-        if candidates:
-            vocab_rows = (
-                self.db.table("vocabularies")
-                .select("id, word, reading")
-                .execute()
-            ).data or []
-            vocab_map = {v["id"]: v for v in vocab_rows}
 
         # Prefer low-score vocabularies, then pick one prompt per vocab
         unique_vids = list({c["vocabulary_id"] for c in candidates})
@@ -377,16 +375,8 @@ class QuizService:
         return ClozeBatch(questions=questions, total_available=len(candidates))
 
     def _cloze_vocab_candidates(self) -> list[dict]:
-        vocab_rows = (
-            self.db.table("vocabularies").select("id, word, reading").execute()
-        ).data or []
-        vocab_map = {v["id"]: v for v in vocab_rows}
-        defs = (
-            self.db.table("vocabulary_definitions")
-            .select("vocabulary_id, example_sentences")
-            .order("sort_order")
-            .execute()
-        ).data or []
+        vocab_map = {v["id"]: v for v in self._active_vocab()}
+        defs = self._rows("vocabulary_definitions", "vocabulary_id, example_sentences")
 
         out: list[dict] = []
         for d in defs:
@@ -423,19 +413,8 @@ class QuizService:
         return out
 
     def _cloze_grammar_candidates(self) -> list[dict]:
-        grammars = (
-            self.db.table("grammars")
-            .select("id, grammar_point")
-            .neq("sync_status", "archived")
-            .execute()
-        ).data or []
-        gmap = {g["id"]: g for g in grammars}
-        usages = (
-            self.db.table("grammar_usages")
-            .select("grammar_id, example_sentences")
-            .order("sort_order")
-            .execute()
-        ).data or []
+        gmap = {g["id"]: g for g in self._active_grammar()}
+        usages = self._rows("grammar_usages", "grammar_id, example_sentences")
 
         out: list[dict] = []
         for u in usages:
@@ -610,6 +589,7 @@ class QuizService:
             {
                 "user_id": user_id,
                 entity_key: entity_id,
+                "easiness_factor": settings.SRS_DEFAULT_EASINESS_FACTOR,
                 "next_review_date": now_iso,
             }
             for entity_id in entity_ids
